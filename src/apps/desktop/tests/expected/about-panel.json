@@ -1,0 +1,54 @@
+{
+  "darwin:en-US": {
+    "menu": [
+      { "label": "About 盅友", "role": "about" },
+      { "type": "separator" }
+    ],
+    "options": {
+      "applicationName": "盅友",
+      "applicationVersion": "1.0.0",
+      "version": "",
+      "copyright": "",
+      "iconPath": "<app icon>"
+    }
+  },
+  "darwin:zh-CN": {
+    "menu": [
+      { "label": "关于天山智码", "role": "about" },
+      { "type": "separator" }
+    ],
+    "options": {
+      "applicationName": "盅友",
+      "applicationVersion": "1.0.0",
+      "version": "",
+      "copyright": "",
+      "iconPath": "<app icon>"
+    }
+  },
+  "win32:zh-CN": {
+    "menu": [
+      { "label": "关于天山智码" },
+      { "type": "separator" }
+    ],
+    "options": {
+      "applicationName": "盅友",
+      "applicationVersion": "1.0.0",
+      "version": "",
+      "copyright": "",
+      "iconPath": "<app icon>"
+    }
+  },
+  "win32:en-US": {
+    "menu": [
+      { "label": "About 盅友" },
+      { "type": "separator" }
+    ],
+    "options": {
+      "applicationName": "盅友",
+      "applicationVersion": "1.0.0",
+      "version": "",
+      "copyright": "",
+      "iconPath": "<app icon>"
+    }
+  }
+}

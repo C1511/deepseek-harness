@@ -1,0 +1,15 @@
+{
+  "name": "dsh-portal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "智能体平台控制面：账号、会话、实例调度与 nginx 鉴权",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node test/smoke.mjs",
+    "test:50": "node test/load-50.mjs"
+  }
+}

@@ -1,0 +1,12 @@
+# Optional 盅友 Skill Hub bundle. The Host owns downloads and writes;
+# the browser package contributes the Settings sidebar entry.
+- insert:
+    - id: skill-hub
+      name: '@deepseek-ai/dsh-skill-hub'
+    - id: ui-skill-hub
+      name: '@deepseek-ai/dsh-client-ui-skill-hub'
+# 盅友's existing category bar admits the dedicated marketplace provider.
+- id: ui-skill
+  config:
+    quickActions: !!js "process.env.DSH_QUICK_ACTIONS_DISABLED === 'true' ? [] : ['public-ppt', 'public-report', 'public-document', 'public-minutes', 'public-summary', 'public-plan', 'public-speech', 'public-proofread', 'public-ledger']"
+    quickActionProviders: !!js "process.env.DSH_QUICK_ACTIONS_DISABLED === 'true' ? [] : ['盅友', 'skill-hub']"

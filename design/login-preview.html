@@ -1,0 +1,893 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#0B3B6F" />
+  <title>智能体平台</title>
+  <!-- 占位 favicon：接入时替换为正式图标 -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230B3B6F'/%3E%3Cpath d='M9 10h14v2H9zm0 5h14v2H9zm0 5h9v2H9z' fill='%23fff'/%3E%3C/svg%3E" />
+  <style>
+    /* ============================================================
+       智能体平台 · 政务风登录页（静态稿）
+       说明：
+       1. 所有资源内联，无外网 CDN / 字体 / 图片，适配政务内网。
+       2. 单位名称、单位标识、备案号、技术支持、保密提示均为占位，
+          由甲方提供正式素材后替换，不自行生成警徽等官方标识。
+       3. 接入时表单改为 POST /login，由调度服务处理登录与会话。
+       ============================================================ */
+    :root {
+      --gov-blue: #0B3B6F;
+      --gov-blue-dark: #082E57;
+      --gov-blue-light: #14518F;
+      --gov-red: #A61B29;
+      --gold: #D9C08A;
+      --bg: #EDF1F6;
+      --panel: #FFFFFF;
+      --text: #1B2838;
+      --text-2: #3E4C5E;
+      --muted: #5B6675;
+      --muted-2: #8A95A5;
+      --line: #D7DFE9;
+      --field: #FAFBFD;
+      --ok: #1E7A4C;
+      --err: #A61B29;
+      --radius: 4px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { height: 100%; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Microsoft YaHei", "PingFang SC", "Source Han Sans SC", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .top-rule {
+      height: 3px;
+      background: var(--gov-red);
+      flex: 0 0 auto;
+    }
+
+    .page {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 42px 24px 26px;
+      flex: 1 0 auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .frame {
+      display: grid;
+      grid-template-columns: 460px minmax(0, 1fr);
+      min-height: 620px;
+      background: var(--panel);
+      border: 1px solid #DCE3EC;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 18px 48px rgba(12, 40, 74, 0.10);
+    }
+
+    /* ---------- 左侧：单位与平台标识 ---------- */
+    .visual {
+      position: relative;
+      overflow: hidden;
+      background: var(--gov-blue);
+      color: #fff;
+      padding: 52px 44px 34px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 低对比度同心圆装饰，避免花哨 */
+    .visual::before,
+    .visual::after {
+      content: "";
+      position: absolute;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    .visual::before {
+      width: 420px;
+      height: 420px;
+      right: -190px;
+      bottom: -180px;
+    }
+    .visual::after {
+      width: 300px;
+      height: 300px;
+      right: -130px;
+      bottom: -120px;
+    }
+
+    .visual-top {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    /* 单位标识占位：替换为甲方提供的正式 Logo / 警徽 */
+    .emblem {
+      width: 56px;
+      height: 56px;
+      flex: 0 0 56px;
+      border: 1px dashed rgba(255, 255, 255, 0.48);
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: rgba(255, 255, 255, 0.66);
+      font-size: 10px;
+      letter-spacing: 1px;
+      line-height: 1.3;
+      text-align: center;
+      user-select: none;
+    }
+
+    .unit-name {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      line-height: 1.4;
+    }
+
+    .unit-sub {
+      margin-top: 2px;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.58);
+      letter-spacing: 1px;
+    }
+
+    .visual-main {
+      position: relative;
+      z-index: 1;
+      margin-top: 46px;
+    }
+
+    .red-bar {
+      width: 36px;
+      height: 3px;
+      background: var(--gold);
+      margin-bottom: 20px;
+    }
+
+    .visual h1 {
+      margin: 0;
+      font-size: 36px;
+      font-weight: 700;
+      letter-spacing: 3px;
+      line-height: 1.25;
+    }
+
+    .visual .en {
+      margin: 10px 0 0;
+      font-size: 10px;
+      letter-spacing: 3px;
+      color: rgba(255, 255, 255, 0.48);
+      text-transform: uppercase;
+    }
+
+    .visual .lead {
+      margin: 26px 0 0;
+      font-size: 14px;
+      line-height: 2;
+      color: rgba(255, 255, 255, 0.84);
+    }
+
+    .points {
+      position: relative;
+      z-index: 1;
+      margin: 26px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .points li {
+      position: relative;
+      padding-left: 16px;
+      margin-bottom: 12px;
+      font-size: 13px;
+      line-height: 1.7;
+      color: rgba(255, 255, 255, 0.76);
+    }
+
+    .points li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 9px;
+      width: 5px;
+      height: 5px;
+      background: var(--gold);
+    }
+
+    .visual-foot {
+      position: relative;
+      z-index: 1;
+      margin-top: auto;
+      padding-top: 18px;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 11px;
+      line-height: 1.8;
+      color: rgba(255, 255, 255, 0.52);
+      letter-spacing: 0.5px;
+    }
+
+    /* ---------- 右侧：登录表单 ---------- */
+    .login {
+      padding: 56px 64px 44px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-width: 0;
+    }
+
+    .login-head h2 {
+      margin: 0;
+      font-size: 23px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      color: #16243A;
+    }
+
+    .login-head p {
+      margin: 9px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .net-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: 2px;
+      padding: 2px 8px;
+      border: 1px solid #C9D6E6;
+      border-radius: 2px;
+      font-size: 11px;
+      color: var(--gov-blue);
+      background: #F5F8FC;
+      letter-spacing: 0.5px;
+      vertical-align: 2px;
+    }
+
+    .net-tag::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--gov-blue);
+    }
+
+    form {
+      margin-top: 30px;
+    }
+
+    .field {
+      display: block;
+      margin-bottom: 18px;
+    }
+
+    .field > .label {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 13px;
+      color: var(--text-2);
+      letter-spacing: 0.5px;
+    }
+
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      height: 42px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--field);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+    }
+
+    input[type="text"]::placeholder,
+    input[type="password"]::placeholder {
+      color: #A7B1BF;
+    }
+
+    input[type="text"]:hover,
+    input[type="password"]:hover {
+      border-color: #C2CEDD;
+    }
+
+    input[type="text"]:focus,
+    input[type="password"]:focus {
+      border-color: var(--gov-blue);
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(11, 59, 111, 0.10);
+    }
+
+    .input-wrap {
+      position: relative;
+    }
+
+    .input-wrap input {
+      padding-right: 52px;
+    }
+
+    .text-toggle {
+      position: absolute;
+      top: 50%;
+      right: 6px;
+      transform: translateY(-50%);
+      height: 30px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--gov-blue);
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .text-toggle:hover {
+      background: #EDF2F8;
+    }
+
+    .captcha-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 112px 58px;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #captchaCanvas {
+      display: block;
+      width: 112px;
+      height: 42px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: #F2F5F9;
+      cursor: pointer;
+    }
+
+    .refresh {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--gov-blue);
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    .refresh:hover {
+      text-decoration: underline;
+    }
+
+    .options {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 4px 0 6px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .checkbox {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .checkbox input {
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      accent-color: var(--gov-blue);
+      cursor: pointer;
+    }
+
+    .link {
+      color: var(--gov-blue);
+      text-decoration: none;
+    }
+
+    .link:hover {
+      text-decoration: underline;
+    }
+
+    .msg {
+      min-height: 21px;
+      margin: 8px 0 4px;
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: var(--err);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .msg.ok {
+      color: var(--ok);
+    }
+
+    .msg:empty {
+      visibility: hidden;
+    }
+
+    .submit {
+      width: 100%;
+      height: 44px;
+      margin-top: 6px;
+      border: 0;
+      border-radius: var(--radius);
+      background: var(--gov-blue);
+      color: #fff;
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 500;
+      letter-spacing: 5px;
+      text-indent: 5px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .submit:hover {
+      background: var(--gov-blue-light);
+    }
+
+    .submit:active {
+      background: var(--gov-blue-dark);
+    }
+
+    .submit:disabled {
+      background: #6E88A6;
+      cursor: default;
+    }
+
+    .tip {
+      margin: 16px 0 0;
+      font-size: 11.5px;
+      line-height: 1.8;
+      color: var(--muted-2);
+      text-align: center;
+    }
+
+    .security-note {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      margin-top: 22px;
+      padding-top: 16px;
+      border-top: 1px solid #EDF1F6;
+      font-size: 11.5px;
+      line-height: 1.7;
+      color: var(--muted-2);
+    }
+
+    .security-note svg {
+      flex: 0 0 14px;
+      margin-top: 2px;
+      color: #93A0B1;
+    }
+
+    /* ---------- 页脚 ---------- */
+    .gov-footer {
+      flex: 0 0 auto;
+      padding: 0 24px 26px;
+      text-align: center;
+      font-size: 12px;
+      color: #6B7686;
+    }
+
+    .gov-footer .row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .gov-footer .sep {
+      width: 1px;
+      height: 11px;
+      background: #C6CFDB;
+    }
+
+    .gov-footer .muted {
+      color: #8A95A5;
+    }
+
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible,
+    #captchaCanvas:focus-visible {
+      outline: 2px solid var(--gov-blue);
+      outline-offset: 2px;
+    }
+
+    @media (max-width: 980px) {
+      .page { padding: 24px 18px; }
+      .frame { grid-template-columns: 1fr; min-height: 0; }
+      .visual { padding: 34px 30px 26px; }
+      .visual-main { margin-top: 26px; }
+      .visual h1 { font-size: 30px; }
+      .points { display: none; }
+      .visual-foot { margin-top: 24px; }
+      .login { padding: 34px 30px 30px; }
+    }
+
+    @media (max-width: 520px) {
+      .visual-top { gap: 10px; }
+      .emblem { width: 46px; height: 46px; flex-basis: 46px; font-size: 9px; }
+      .login { padding: 28px 20px 24px; }
+      .login-head h2 { font-size: 20px; }
+      .captcha-row { grid-template-columns: minmax(0, 1fr) 96px; }
+      #captchaCanvas { width: 96px; height: 42px; }
+      .refresh { grid-column: 1 / -1; text-align: right; }
+      .options { flex-direction: column; align-items: flex-start; gap: 8px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-rule" aria-hidden="true"></div>
+
+  <div class="page">
+    <main class="frame">
+      <!-- 左侧：单位标识与平台介绍 -->
+      <section class="visual" aria-label="平台信息">
+        <div class="visual-top">
+          <!-- 占位：替换为甲方正式 Logo / 单位标识 -->
+          <div class="emblem" aria-label="单位标识占位">单位<br />标识</div>
+          <div>
+            <!-- 占位：替换为甲方单位全称 -->
+            <div class="unit-name">XX市公安局</div>
+            <div class="unit-sub">政务内网 · 内部办公系统</div>
+          </div>
+        </div>
+
+        <div class="visual-main">
+          <div class="red-bar" aria-hidden="true"></div>
+          <h1>智能体平台</h1>
+          <p class="en">Intelligent Agent Platform</p>
+          <p class="lead">
+            面向全局民警的智能体工作台<br />
+            统一入口 · 一人一空间 · 全程留痕
+          </p>
+        </div>
+
+        <ul class="points">
+          <li>独立空间：会话、文件与运行环境按人隔离</li>
+          <li>连续工作：任务与上下文自动留存，随时接续</li>
+          <li>内网运行：模型与数据均不出政务内网</li>
+        </ul>
+
+        <div class="visual-foot">
+          本系统仅限授权人员使用，请妥善保管账号与口令。
+        </div>
+      </section>
+
+      <!-- 右侧：登录表单 -->
+      <section class="login" aria-label="用户登录">
+        <div class="login-head">
+          <h2>用户登录 <span class="net-tag">政务内网</span></h2>
+          <p>请使用统一分配的账号登录平台</p>
+        </div>
+
+        <!-- 接入时：action="/login" method="post"，由调度服务处理并写入会话 Cookie -->
+        <form id="loginForm" method="post" action="/login" autocomplete="on" novalidate>
+          <input type="hidden" name="csrf_token" value="" />
+
+          <label class="field" for="username">
+            <span class="label">用户名</span>
+            <input
+              id="username"
+              name="username"
+              type="text"
+              inputmode="text"
+              autocomplete="username"
+              placeholder="请输入用户名"
+              spellcheck="false"
+              maxlength="64"
+              required
+            />
+          </label>
+
+          <label class="field" for="password">
+            <span class="label">密码</span>
+            <span class="input-wrap">
+              <input
+                id="password"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                placeholder="请输入密码"
+                maxlength="128"
+                required
+              />
+              <button class="text-toggle" id="togglePassword" type="button" aria-label="显示密码" aria-pressed="false">显示</button>
+            </span>
+          </label>
+
+          <label class="field" for="captcha">
+            <span class="label">验证码</span>
+            <span class="captcha-row">
+              <input
+                id="captcha"
+                name="captcha"
+                type="text"
+                inputmode="text"
+                autocomplete="off"
+                placeholder="请输入验证码"
+                spellcheck="false"
+                maxlength="4"
+                required
+              />
+              <canvas id="captchaCanvas" width="112" height="42" role="img" aria-label="验证码图片，点击可刷新" tabindex="0"></canvas>
+              <button class="refresh" id="refreshCaptcha" type="button">换一张</button>
+            </span>
+          </label>
+
+          <div class="options">
+            <label class="checkbox" for="remember">
+              <input id="remember" name="remember" type="checkbox" />
+              <span>记住用户名</span>
+            </label>
+            <a class="link" id="forgotPassword" href="#" role="button">忘记密码？</a>
+          </div>
+
+          <div class="msg" id="message" role="alert" aria-live="polite"></div>
+
+          <button class="submit" id="submitButton" type="submit">登 录</button>
+
+          <p class="tip">建议使用 Chrome / Edge 浏览器，分辨率 1366×768 及以上</p>
+        </form>
+
+        <div class="security-note">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="10" width="16" height="10" rx="2"></rect>
+            <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+          </svg>
+          <span>账号仅限本人使用，请勿共享口令；离开终端时请及时退出登录。</span>
+        </div>
+      </section>
+    </main>
+
+    <!-- 页脚占位：单位名称、技术支持、备案号由甲方提供 -->
+    <footer class="gov-footer">
+      <div class="row">
+        <span>XX市公安局 · 智能体平台</span>
+        <span class="sep" aria-hidden="true"></span>
+        <span class="muted">技术支持：XXX</span>
+        <span class="sep" aria-hidden="true"></span>
+        <span class="muted">备案号：XXXXXXXX</span>
+        <span class="sep" aria-hidden="true"></span>
+        <span class="muted">内部使用 · 请勿外传</span>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      'use strict'
+
+      var form = document.getElementById('loginForm')
+      var username = document.getElementById('username')
+      var password = document.getElementById('password')
+      var captcha = document.getElementById('captcha')
+      var remember = document.getElementById('remember')
+      var message = document.getElementById('message')
+      var submitButton = document.getElementById('submitButton')
+      var togglePassword = document.getElementById('togglePassword')
+      var canvas = document.getElementById('captchaCanvas')
+      var refreshCaptcha = document.getElementById('refreshCaptcha')
+      var forgotPassword = document.getElementById('forgotPassword')
+
+      var CAPTCHA_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+      var captchaCode = ''
+      var CAPTCHA_WIDTH = 112
+      var CAPTCHA_HEIGHT = 42
+
+      function setupCanvas() {
+        var dpr = Math.min(window.devicePixelRatio || 1, 2)
+        canvas.width = Math.round(CAPTCHA_WIDTH * dpr)
+        canvas.height = Math.round(CAPTCHA_HEIGHT * dpr)
+        canvas.style.width = CAPTCHA_WIDTH + 'px'
+        canvas.style.height = CAPTCHA_HEIGHT + 'px'
+        var ctx = canvas.getContext('2d')
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        return ctx
+      }
+
+      function randomInt(max) {
+        return Math.floor(Math.random() * max)
+      }
+
+      function drawCaptcha() {
+        var ctx = setupCanvas()
+        var w = CAPTCHA_WIDTH
+        var h = CAPTCHA_HEIGHT
+
+        ctx.clearRect(0, 0, w, h)
+        ctx.fillStyle = '#F2F5F9'
+        ctx.fillRect(0, 0, w, h)
+
+        // 干扰线
+        for (var i = 0; i < 4; i++) {
+          ctx.beginPath()
+          ctx.strokeStyle = 'rgba(11, 59, 111, ' + (0.10 + Math.random() * 0.12).toFixed(2) + ')'
+          ctx.lineWidth = 1
+          ctx.moveTo(randomInt(w), randomInt(h))
+          ctx.lineTo(randomInt(w), randomInt(h))
+          ctx.stroke()
+        }
+
+        // 字符
+        var colors = ['#0B3B6F', '#1F4E79', '#7A2E2E', '#2F5D50']
+        captchaCode = ''
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        for (var j = 0; j < 4; j++) {
+          var char = CAPTCHA_CHARS.charAt(randomInt(CAPTCHA_CHARS.length))
+          captchaCode += char
+          ctx.save()
+          ctx.translate(17 + j * 22, h / 2 + 1)
+          ctx.rotate((Math.random() - 0.5) * 0.34)
+          ctx.font = 'bold 22px "Microsoft YaHei", "PingFang SC", sans-serif'
+          ctx.fillStyle = colors[j % colors.length]
+          ctx.fillText(char, 0, 0)
+          ctx.restore()
+        }
+
+        // 干扰点
+        for (var k = 0; k < 26; k++) {
+          ctx.beginPath()
+          ctx.fillStyle = 'rgba(11, 59, 111, ' + (0.12 + Math.random() * 0.18).toFixed(2) + ')'
+          ctx.arc(randomInt(w), randomInt(h), Math.random() * 1.1 + 0.3, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      }
+
+      function setMessage(text, ok) {
+        message.textContent = text || ''
+        message.className = ok ? 'msg ok' : 'msg'
+      }
+
+      function focusField(field) {
+        try { field.focus({ preventScroll: false }) } catch (e) { field.focus() }
+      }
+
+      function restoreRememberedUsername() {
+        try {
+          var saved = window.localStorage.getItem('dsh_login_username')
+          if (saved) {
+            username.value = saved
+            remember.checked = true
+          }
+        } catch (e) {
+          /* 本地存储不可用时忽略 */
+        }
+      }
+
+      function persistUsername() {
+        try {
+          if (remember.checked) {
+            window.localStorage.setItem('dsh_login_username', username.value.trim())
+          } else {
+            window.localStorage.removeItem('dsh_login_username')
+          }
+        } catch (e) {
+          /* 本地存储不可用时忽略 */
+        }
+      }
+
+      togglePassword.addEventListener('click', function () {
+        var showing = password.type === 'text'
+        password.type = showing ? 'password' : 'text'
+        togglePassword.textContent = showing ? '显示' : '隐藏'
+        togglePassword.setAttribute('aria-label', showing ? '显示密码' : '隐藏密码')
+        togglePassword.setAttribute('aria-pressed', showing ? 'false' : 'true')
+        focusField(password)
+      })
+
+      canvas.addEventListener('click', function () {
+        drawCaptcha()
+        captcha.value = ''
+        focusField(captcha)
+      })
+
+      canvas.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          drawCaptcha()
+          captcha.value = ''
+        }
+      })
+
+      refreshCaptcha.addEventListener('click', function () {
+        drawCaptcha()
+        captcha.value = ''
+        focusField(captcha)
+      })
+
+      forgotPassword.addEventListener('click', function (event) {
+        event.preventDefault()
+        setMessage('请联系系统管理员重置密码。', false)
+      })
+
+      form.addEventListener('submit', function (event) {
+        event.preventDefault()
+        setMessage('')
+
+        var name = username.value.trim()
+        var secret = password.value
+        var inputCaptcha = captcha.value.trim()
+
+        if (!name) {
+          setMessage('请输入用户名。', false)
+          focusField(username)
+          return
+        }
+        if (!secret) {
+          setMessage('请输入密码。', false)
+          focusField(password)
+          return
+        }
+        if (!inputCaptcha) {
+          setMessage('请输入验证码。', false)
+          focusField(captcha)
+          return
+        }
+        if (inputCaptcha.toUpperCase() !== captchaCode) {
+          drawCaptcha()
+          captcha.value = ''
+          setMessage('验证码不正确，请重新输入。', false)
+          focusField(captcha)
+          return
+        }
+
+        persistUsername()
+        submitButton.disabled = true
+        submitButton.textContent = '登录中…'
+
+        // 静态稿演示：接入后删除此段，改为真实提交
+        window.setTimeout(function () {
+          submitButton.disabled = false
+          submitButton.textContent = '登 录'
+          setMessage('静态稿示意：校验通过，正在进入工作台…', true)
+        }, 900)
+      })
+
+      restoreRememberedUsername()
+      drawCaptcha()
+    })()
+  </script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+# Public-service resources for composer development and browser interaction tests.
+- id: skill-office
+  config:
+    publicService: true
+    publicSkillDir: !!js process.cwd() + "/skills"
+    pythonEnvironment: user
+
+- id: ui-skill
+  config:
+    quickActionProviders: [盅友]
+    quickActions: [public-ppt, public-report, public-document, public-minutes, public-summary, public-plan, public-speech, public-proofread, public-ledger]

@@ -1,0 +1,446 @@
+name: Build 盅友 Windows installer
+
+# This workflow creates and publishes unsigned installer artifacts for the
+# private 盅友 distribution. Signing remains an enterprise release step on
+# a controlled machine with the company's certificate and hardware key.
+on:
+  workflow_dispatch:
+    inputs:
+      build_version:
+        description: Build version extending the product version (for example 0.2.2-rc.4.20261118.1).
+        required: true
+        default: 0.2.2-rc.4.20261118.1
+        type: string
+      release_tag:
+        description: GitHub Release tag; it must be 盅友-v<build_version>.
+        required: true
+        default: 盅友-v0.2.2-rc.4.20261118.1
+        type: string
+      artifact_run_id:
+        description: Optional successful build run ID to publish without rebuilding its Windows artifact.
+        required: false
+        default: ''
+        type: string
+      npm_registry:
+        description: Optional HTTPS npm origin used for dependency and bundled-runtime installation.
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 盅友-windows-build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PRIMARY_NODE_VERSION: '24'
+  DSH_TELEMETRY_DISABLED: '1'
+
+jobs:
+  build:
+    name: 盅友 Windows x64 installer
+    if: inputs.artifact_run_id == ''
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Enable Windows Developer Mode
+        shell: pwsh
+        run: >-
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
+          /t REG_DWORD /f /v "AllowDevelopmentWithoutDevLicense" /d "1"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+
+      - name: Configure build caches
+        id: build-cache
+        shell: pwsh
+        run: |
+          $store = (pnpm store path --silent).Trim()
+          $electron = Join-Path $env:RUNNER_TEMP 'electron-cache'
+          $builder = Join-Path $env:RUNNER_TEMP 'electron-builder-cache'
+          New-Item -ItemType Directory -Force -Path $electron, $builder | Out-Null
+          "PNPM_CONFIG_STORE_DIR=$store" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "ELECTRON_CACHE=$electron" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "ELECTRON_BUILDER_CACHE=$builder" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "path=$store" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "electron=$electron" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "builder=$builder" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Restore dependency and Electron caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.build-cache.outputs.path }}
+            ${{ steps.build-cache.outputs.electron }}
+            ${{ steps.build-cache.outputs.builder }}
+          key: ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-
+
+      - name: Write 盅友 packaging environment
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ inputs.build_version }}
+          NPM_REGISTRY_INPUT: ${{ inputs.npm_registry }}
+        run: |
+          $registry = $env:NPM_REGISTRY_INPUT.Trim()
+          $registryLine = $null
+          if ($registry -ne '') {
+            try { $uri = [Uri]::new($registry) } catch { throw 'npm_registry must be an HTTPS origin' }
+            if ($uri.Scheme -ne 'https' -or $uri.UserInfo -ne '' -or $uri.AbsolutePath -ne '/' -or $uri.Query -ne '' -or $uri.Fragment -ne '') {
+              throw 'npm_registry must be an HTTPS origin without credentials, path, query, or fragment'
+            }
+            $origin = $uri.GetLeftPart([UriPartial]::Authority)
+            $registryLine = "DSH_DESKTOP_NPM_REGISTRY=$origin"
+            "NPM_CONFIG_REGISTRY=$origin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
+
+          $lines = @(
+            'DSH_DESKTOP_APP_ID=com.盅友.desktop',
+            'DSH_DESKTOP_UPDATES=disabled'
+          )
+          if ($null -ne $registryLine) { $lines += $registryLine }
+          $lines | Set-Content -Path 'apps/desktop/.env.windows' -Encoding utf8
+          Write-Output "Prepared unsigned 盅友 packaging for build version $($env:BUILD_VERSION)."
+
+      - name: Validate release inputs
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ inputs.build_version }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if ($env:BUILD_VERSION -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$') {
+            throw 'build_version must be a semantic version with an optional prerelease suffix'
+          }
+          if ($env:RELEASE_TAG -notmatch '^盅友-v\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$') {
+            throw 'release_tag must use the 盅友-v<version> format'
+          }
+          $expectedTag = "盅友-v$($env:BUILD_VERSION)"
+          if ($env:RELEASE_TAG -ne $expectedTag) {
+            throw "release_tag must equal $expectedTag"
+          }
+
+      - name: Install workspace dependencies
+        shell: pwsh
+        run: >-
+          $drive = (Split-Path -Qualifier $env:GITHUB_WORKSPACE).TrimEnd(':');
+          $fs = (Get-Volume -DriveLetter $drive).FileSystem;
+          if ($fs -eq 'ReFS') {
+            pnpm install --frozen-lockfile --package-import-method=clone
+          } else {
+            pnpm install --frozen-lockfile
+          }
+
+      - name: Verify installer branding assets and configuration
+        shell: pwsh
+        run: pnpm exec vitest run apps/desktop/tests/installer-brand.spec.ts apps/desktop/tests/installer-packaging.spec.ts
+
+      - name: Validate Windows packaging toolchain
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ inputs.build_version }}
+        run: pnpm run package:desktop:win:x64:unsigned -- --check --build-version $env:BUILD_VERSION
+
+      - name: Build unsigned 盅友 installer
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ inputs.build_version }}
+        run: pnpm run package:desktop:win:x64:unsigned -- --build-version $env:BUILD_VERSION
+
+      - name: Verify shipped installer welcome, progress and completion
+        shell: powershell
+        run: |
+          $root = Join-Path $env:GITHUB_WORKSPACE 'apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts'
+          $installers = @(Get-ChildItem -LiteralPath $root -Filter '盅友-Setup-*-win-x64-unsigned.exe' -File)
+          if ($installers.Count -ne 1) { throw 'Expected one 盅友 installer for UI verification' }
+          & 'apps/desktop/tests/盅友-installer-brand.ps1' -Installer $installers[0].FullName -OutputDirectory (Join-Path $root 'installer-brand-evidence')
+
+      - name: Upload installer branding evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: 盅友-installer-branding-${{ github.run_id }}
+          path: apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/installer-brand-evidence/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Create ZIP and checksums
+        id: collect
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ inputs.build_version }}
+        run: |
+          $artifactRoot = Join-Path $env:GITHUB_WORKSPACE 'apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts'
+          $installers = @(Get-ChildItem -LiteralPath $artifactRoot -Filter '盅友-Setup-*-win-x64-unsigned.exe' -File)
+          if ($installers.Count -ne 1) {
+            throw "Expected one unsigned 盅友 installer in $artifactRoot, found $($installers.Count)."
+          }
+          $installer = $installers[0]
+          $installerHash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $installerSha = "$($installer.FullName).sha256"
+          "$installerHash  $($installer.Name)" | Set-Content -LiteralPath $installerSha -Encoding utf8
+
+          $zip = Join-Path $artifactRoot "$($installer.BaseName).zip"
+          Compress-Archive -LiteralPath @($installer.FullName, $installerSha) -DestinationPath $zip -CompressionLevel Optimal -Force
+          $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $zipSha = "$zip.sha256"
+          "$zipHash  $([IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath $zipSha -Encoding utf8
+
+          $sourceZip = Join-Path $artifactRoot "盅友-source-$($env:BUILD_VERSION).zip"
+          $sourcePrefix = "盅友-$($env:BUILD_VERSION)/"
+          git archive --format=zip "--prefix=$sourcePrefix" --output="$sourceZip" $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) {
+            throw "git archive failed for commit $($env:GITHUB_SHA)"
+          }
+          $sourceHash = (Get-FileHash -LiteralPath $sourceZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sourceSha = "$sourceZip.sha256"
+          "$sourceHash  $([IO.Path]::GetFileName($sourceZip))" | Set-Content -LiteralPath $sourceSha -Encoding utf8
+
+          $sums = Join-Path $artifactRoot 'SHA256SUMS.txt'
+          @(
+            "$installerHash  $($installer.Name)",
+            "$zipHash  $([IO.Path]::GetFileName($zip))",
+            "$sourceHash  $([IO.Path]::GetFileName($sourceZip))"
+          ) | Set-Content -LiteralPath $sums -Encoding utf8
+
+          $manifest = [ordered]@{
+            schemaVersion = 1
+            product = '盅友'
+            buildVersion = $env:BUILD_VERSION
+            target = 'win-x64'
+            unsigned = $true
+            commit = $env:GITHUB_SHA
+            installer = $installer.Name
+            zip = [IO.Path]::GetFileName($zip)
+            sourceZip = [IO.Path]::GetFileName($sourceZip)
+            sha256 = [ordered]@{ installer = $installerHash; zip = $zipHash; sourceZip = $sourceHash }
+          }
+          $manifestPath = Join-Path $artifactRoot 'build-manifest.json'
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $manifestPath -Encoding utf8
+
+          @"
+          ## 盅友 Windows x64 artifact
+          - Installer: ``$($installer.Name)``
+          - ZIP: ``$([IO.Path]::GetFileName($zip))``
+          - Source ZIP: ``$([IO.Path]::GetFileName($sourceZip))``
+          - SHA-256: ``SHA256SUMS.txt``
+          - Build version: ``$($env:BUILD_VERSION)``
+          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+      - name: Upload 盅友 installer artifacts
+        if: steps.collect.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: 盅友-windows-x64-${{ github.run_id }}
+          path: |
+            apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/*.exe
+            apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/*.blockmap
+            apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/*.zip
+            apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/*.sha256
+            apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/SHA256SUMS.txt
+            apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/build-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload 盅友 packaging logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: 盅友-windows-x64-${{ github.run_id }}-logs
+          path: apps/desktop/.desktop-build/packaging-runs/**
+          if-no-files-found: warn
+          retention-days: 14
+
+  release:
+    name: Publish 盅友 GitHub Release
+    needs: build
+    if: ${{ always() && (needs.build.result == 'success' || inputs.artifact_run_id != '') }}
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Validate release inputs
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ inputs.build_version }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id }}
+        run: |
+          if ($env:BUILD_VERSION -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$') {
+            throw 'build_version must be a semantic version with an optional prerelease suffix'
+          }
+          if ($env:RELEASE_TAG -notmatch '^盅友-v\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$') {
+            throw 'release_tag must use the 盅友-v<version> format'
+          }
+          if ($env:ARTIFACT_RUN_ID -ne '' -and $env:ARTIFACT_RUN_ID -notmatch '^\d+$') {
+            throw 'artifact_run_id must contain only decimal digits'
+          }
+          $expectedTag = "盅友-v$($env:BUILD_VERSION)"
+          if ($env:RELEASE_TAG -ne $expectedTag) {
+            throw "release_tag must equal $expectedTag"
+          }
+
+      - name: Download 盅友 installer artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: 盅友-windows-x64-${{ inputs.artifact_run_id || github.run_id }}
+          path: release-assets
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.artifact_run_id || github.run_id }}
+
+      - name: Publish 盅友 GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_VERSION: ${{ inputs.build_version }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id }}
+        run: |
+          if ($env:ARTIFACT_RUN_ID -ne '' -and $env:ARTIFACT_RUN_ID -notmatch '^\d+$') {
+            throw 'artifact_run_id must contain only decimal digits'
+          }
+          $assetRoot = Join-Path $env:GITHUB_WORKSPACE 'release-assets'
+          $assetPatterns = @(
+            '盅友-Setup-*-win-x64-unsigned.exe',
+            '盅友-Setup-*-win-x64-unsigned.exe.sha256',
+            '盅友-Setup-*-win-x64-unsigned.zip',
+            '盅友-Setup-*-win-x64-unsigned.zip.sha256',
+            "盅友-source-$($env:BUILD_VERSION).zip",
+            "盅友-source-$($env:BUILD_VERSION).zip.sha256",
+            'SHA256SUMS.txt',
+            'build-manifest.json'
+          )
+          $assets = @(
+            foreach ($pattern in $assetPatterns) {
+              $matches = @(Get-ChildItem -LiteralPath $assetRoot -Filter $pattern -Recurse -File)
+              if ($matches.Count -ne 1) {
+                throw "Expected one Release asset matching $pattern in $assetRoot, found $($matches.Count)."
+              }
+              $matches[0]
+            }
+          )
+
+          $targetSha = $env:GITHUB_SHA
+          if ($env:ARTIFACT_RUN_ID -ne '') {
+            $runJson = gh run view $env:ARTIFACT_RUN_ID --repo $env:GITHUB_REPOSITORY --json headSha,status,workflowName,jobs
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to resolve the artifact source run' }
+            $sourceRun = $runJson | ConvertFrom-Json
+            $sourceBuild = @($sourceRun.jobs | Where-Object name -eq '盅友 Windows x64 installer')
+            if ($sourceRun.status -ne 'completed' -or $sourceRun.workflowName -ne 'Build 盅友 Windows installer' -or $sourceBuild.Count -ne 1 -or $sourceBuild[0].conclusion -ne 'success') {
+              throw 'artifact_run_id must identify a completed 盅友 workflow with a successful Windows build job'
+            }
+            $targetSha = $sourceRun.headSha
+          }
+          if ($targetSha -notmatch '^[0-9a-f]{40}$') { throw 'Invalid artifact source commit' }
+          $manifestFile = $assets | Where-Object Name -eq 'build-manifest.json'
+          $manifest = Get-Content -LiteralPath $manifestFile.FullName -Raw | ConvertFrom-Json
+          if ($manifest.schemaVersion -ne 1 -or $manifest.product -ne '盅友' -or $manifest.target -ne 'win-x64' -or $manifest.unsigned -cne $true -or $manifest.buildVersion -cne $env:BUILD_VERSION -or $manifest.commit -cne $targetSha) {
+            throw 'Build manifest does not match the requested version and artifact source commit'
+          }
+          $expectedFiles = [ordered]@{
+            installer = "盅友-Setup-$($env:BUILD_VERSION)-win-x64-unsigned.exe"
+            zip = "盅友-Setup-$($env:BUILD_VERSION)-win-x64-unsigned.zip"
+            sourceZip = "盅友-source-$($env:BUILD_VERSION).zip"
+          }
+          $expectedSums = @(
+            foreach ($key in $expectedFiles.Keys) {
+              $name = $expectedFiles[$key]
+              if ($manifest.$key -cne $name) { throw "Unexpected manifest filename for $key" }
+              $file = @($assets | Where-Object Name -eq $name)
+              if ($file.Count -ne 1) { throw "Missing release asset $name" }
+              $hash = (Get-FileHash -LiteralPath $file[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($manifest.sha256.$key -cne $hash) { throw "Manifest checksum mismatch for $name" }
+              $sidecar = $assets | Where-Object Name -eq "$name.sha256"
+              $expected = "$hash  $name"
+              if ((Get-Content -LiteralPath $sidecar.FullName -Raw).Trim() -cne $expected) { throw "Checksum file mismatch for $name" }
+              $expected
+            }
+          )
+          $sumsFile = $assets | Where-Object Name -eq 'SHA256SUMS.txt'
+          $actualSums = @(Get-Content -LiteralPath $sumsFile.FullName | Where-Object { $_.Trim() -ne '' })
+          if (($actualSums -join "`n") -cne ($expectedSums -join "`n")) { throw 'SHA256SUMS.txt does not match the verified artifacts' }
+
+          $notesFile = Join-Path $env:RUNNER_TEMP '盅友-release-notes.md'
+          @"
+          ## 盅友 Windows x64
+
+          This release contains the unsigned 盅友 Windows x64 installer and source archive for build $($env:BUILD_VERSION).
+
+          The installer is unsigned and may require the enterprise signing process before distribution. Verify downloaded files with SHA256SUMS.txt.
+          "@ | Set-Content -LiteralPath $notesFile -Encoding utf8
+
+          $releaseJson = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json assets 2>$null
+          $releaseExists = $LASTEXITCODE -eq 0
+          $existingAssets = @()
+          if ($releaseExists) { $existingAssets = @(($releaseJson | ConvertFrom-Json).assets) }
+          $tagJson = gh api "repos/$($env:GITHUB_REPOSITORY)/git/ref/tags/$($env:RELEASE_TAG)" 2>$null
+          $tagExists = $LASTEXITCODE -eq 0
+          if ($tagExists) {
+            $tagObject = ($tagJson | ConvertFrom-Json).object
+            for ($depth = 0; $tagObject.type -eq 'tag' -and $depth -lt 5; $depth++) {
+              $peeledJson = gh api "repos/$($env:GITHUB_REPOSITORY)/git/tags/$($tagObject.sha)"
+              if ($LASTEXITCODE -ne 0) { throw 'Unable to resolve the existing release tag' }
+              $tagObject = ($peeledJson | ConvertFrom-Json).object
+            }
+            if ($tagObject.type -ne 'commit' -or $tagObject.sha -cne $targetSha) {
+              throw 'Existing release tag points to a different source commit; choose a new build version and release tag'
+            }
+          }
+          if ($tagExists -and -not $releaseExists) {
+            throw "Git tag $($env:RELEASE_TAG) already exists without a Release; choose a new release_tag."
+          }
+
+          if (-not $releaseExists) {
+            $createArguments = @(
+              'release', 'create', $env:RELEASE_TAG,
+              '--repo', $env:GITHUB_REPOSITORY,
+              '--target', $targetSha,
+              '--title', "盅友 $($env:BUILD_VERSION)",
+              '--notes-file', $notesFile,
+              '--prerelease'
+            )
+            & gh @createArguments
+            if ($LASTEXITCODE -ne 0) {
+              throw "gh release create failed for $($env:RELEASE_TAG)"
+            }
+          }
+
+          $pendingAssets = @(
+            foreach ($asset in $assets) {
+              $existing = @($existingAssets | Where-Object name -eq $asset.Name)
+              if ($existing.Count -gt 1) { throw "Duplicate existing Release asset $($asset.Name)" }
+              if ($existing.Count -eq 1) {
+                $downloadDir = Join-Path $env:RUNNER_TEMP "existing-release-$([Guid]::NewGuid().ToString('N'))"
+                New-Item -ItemType Directory -Path $downloadDir | Out-Null
+                & gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $asset.Name --dir $downloadDir
+                if ($LASTEXITCODE -ne 0) { throw "Unable to verify existing Release asset $($asset.Name)" }
+                $existingHash = (Get-FileHash -LiteralPath (Join-Path $downloadDir $asset.Name) -Algorithm SHA256).Hash
+                $localHash = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash
+                if ($existingHash -cne $localHash) { throw "Existing Release asset differs: $($asset.Name)" }
+              } else {
+                $asset
+              }
+            }
+          )
+          foreach ($asset in $pendingAssets) {
+            & gh release upload $env:RELEASE_TAG $asset.FullName --repo $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE -ne 0) {
+              throw "gh release upload failed for $($asset.Name)"
+            }
+          }

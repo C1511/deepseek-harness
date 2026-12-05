@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# 一键更新镜像：加载新包 → 更新门户/Nginx → 用新 DSH 镜像重建所有启用账号。
+#
+# 用法（宿主机 root）：
+#   sudo bash multi-user/scripts/update-images.sh
+#   sudo bash multi-user/scripts/update-images.sh --yes       # 跳过确认
+#
+# 默认从 multi-user/../dist 读取三个镜像包；可用环境变量覆盖：
+#   DIST_DIR=/root/packages
+#   DSH_IMAGE=dsh-zhongyou:20261204
+#   DSH_PORTAL_IMAGE=dsh-portal:0.1.0
+#   DSH_NGINX_IMAGE=nginx:1.30.8
+#   SKIP_DEPLOY=1      # 只加载镜像和重建用户容器
+#   SKIP_USERS=1       # 只更新门户/Nginx，不动用户容器
+#
+# 注意：重建用户容器会中断该用户当前运行中的任务；所有启用账号都会被拉起。
+set -euo pipefail
+
+ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+DIST_DIR=${DIST_DIR:-"$ROOT_DIR/../dist"}
+DSH_IMAGE=${DSH_IMAGE:-dsh-zhongyou:20261204}
+DSH_TAR=${DSH_TAR:-"$DIST_DIR/dsh-zhongyou-20261204.tar"}
+DSH_PORTAL_IMAGE=${DSH_PORTAL_IMAGE:-dsh-portal:0.1.0}
+DSH_PORTAL_TAR=${DSH_PORTAL_TAR:-"$DIST_DIR/dsh-portal-0.1.0.tar"}
+DSH_NGINX_IMAGE=${DSH_NGINX_IMAGE:-nginx:1.30.8}
+DSH_NGINX_TAR=${DSH_NGINX_TAR:-"$DIST_DIR/nginx-1.30.8.tar"}
+SKIP_DEPLOY=${SKIP_DEPLOY:-0}
+SKIP_USERS=${SKIP_USERS:-0}
+
+log() { printf '\n[update] %s\n' "$*"; }
+die() { printf '\n[update] 错误：%s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "请以 root 运行：sudo bash $0"
+command -v docker >/dev/null 2>&1 || die "未找到 docker"
+docker inspect dsh-portal >/dev/null 2>&1 || die "门户容器 dsh-portal 不存在，请先执行 deploy.sh"
+
+if [ "${1:-}" != "--yes" ]; then
+  cat <<EOF
+将执行：
+  1. 加载镜像：$DSH_IMAGE、$DSH_PORTAL_IMAGE、$DSH_NGINX_IMAGE
+  2. 更新门户/Nginx 配置（$( [ "$SKIP_DEPLOY" = "1" ] && echo 跳过 || echo 执行 deploy.sh )）
+  3. 用 $DSH_IMAGE 重建所有启用账号容器（$( [ "$SKIP_USERS" = "1" ] && echo 跳过 || echo 全量重建 )）
+用户数据不会删除，但正在运行的任务会中断。
+EOF
+  read -r -p "输入 yes 继续：" answer
+  [ "$answer" = "yes" ] || die "已取消"
+fi
+
+load_image() {
+  local tar=$1 image=$2
+  if [ -r "$tar" ]; then
+    log "加载镜像：$tar"
+    docker load -i "$tar"
+  elif docker image inspect "$image" >/dev/null 2>&1; then
+    log "镜像包不存在，使用本机已有镜像：$image"
+  else
+    die "镜像包不存在且本机没有镜像：$tar / $image"
+  fi
+}
+
+load_image "$DSH_TAR" "$DSH_IMAGE"
+load_image "$DSH_PORTAL_TAR" "$DSH_PORTAL_IMAGE"
+load_image "$DSH_NGINX_TAR" "$DSH_NGINX_IMAGE"
+
+# 已经在本脚本里加载过，避免 deploy.sh 再解一遍大包
+export DSH_IMAGE DSH_PORTAL_IMAGE DSH_NGINX_IMAGE
+export DSH_IMAGE_TAR='' DSH_PORTAL_IMAGE_TAR='' DSH_NGINX_IMAGE_TAR=''
+
+if [ "$SKIP_DEPLOY" != "1" ]; then
+  log "更新门户与 Nginx"
+  bash "$ROOT_DIR/deploy/deploy.sh"
+fi
+
+if [ "$SKIP_USERS" != "1" ]; then
+  log "用 $DSH_IMAGE 重建用户容器"
+  docker exec dsh-portal node /app/scripts/userctl.mjs upgrade --all --image "$DSH_IMAGE"
+fi
+
+log "健康检查"
+docker exec dsh-portal node -e "fetch('http://127.0.0.1:3100/_dsh/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
+  || die "门户健康检查失败，请查看 docker logs dsh-portal"
+
+running=$(docker ps --filter name=dsh-u- --format '{{.Names}}' | wc -l | tr -d ' ')
+log "完成：当前运行用户实例 $running 个"
+log "用户刷新页面即可看到新界面；如仍显示旧页面，请强制刷新（Ctrl+F5）"

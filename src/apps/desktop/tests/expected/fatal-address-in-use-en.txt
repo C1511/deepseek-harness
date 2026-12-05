@@ -1,0 +1,6 @@
+盅友 is unavailable
+The application could not start or stopped unexpectedly.
+Another 盅友 instance (such as the Web or Desktop app) is running. They cannot start at the same time. Quit the other 盅友 instance, then restart.
+The diagnostic report could not be saved. You can provide a screenshot of this dialog when requesting support.
+Exit
+Restart

@@ -1,0 +1,25 @@
+{
+  "excluded": [
+    ".agents/notes/AGENTS.md",
+    ".agents/notes/implemented/AGENTS.md",
+    ".agents/notes/implemented/CLAUDE.md",
+    ".github/review-ownership/README.md",
+    "docs/AGENTS.md",
+    "docs/cordis-api/inherited.md",
+    "docs/i18n/style-samples.md",
+    "docs/i18n/terminology.md",
+    "docs/i18n/translation-prompt.md",
+    "docs/盅友/BRANDING.md",
+    "docs/盅友/BUILD_WINDOWS.md",
+    "docs/盅友/DEVELOPMENT_TASK.md",
+    "docs/盅友/LICENSE_NOTICES.md",
+    "docs/盅友/MODIFICATIONS.md",
+    "docs/盅友/OFFLINE_DEPLOYMENT.md",
+    "docs/盅友/TEST_REPORT.md",
+    "docs/盅友/materials/",
+    "docs/盅友/prompt_code/",
+    "skills/public-ppt-business/templates/README.md",
+    "skills/public-ppt-internet/templates/README.md",
+    "skills/public-ppt-police/templates/README.md"
+  ]
+}

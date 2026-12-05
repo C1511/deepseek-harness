@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#0B3B6F" />
+  <title>访问提示 · 智能体平台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230B3B6F'/%3E%3Cpath d='M9 10h14v2H9zm0 5h14v2H9zm0 5h9v2H9z' fill='%23fff'/%3E%3C/svg%3E" />
+  <style>
+    /* ============================================================
+       智能体平台 · 访问异常页（静态稿）
+       预览：error.html?type=expired | denied | server | unknown
+       接入时：由调度服务按错误类型渲染，错误编号由后端生成。
+       ============================================================ */
+    :root {
+      --gov-blue: #0B3B6F;
+      --gov-blue-light: #14518F;
+      --gov-red: #A61B29;
+      --bg: #EDF1F6;
+      --panel: #FFFFFF;
+      --text: #1B2838;
+      --text-2: #3E4C5E;
+      --muted: #5B6675;
+      --muted-2: #8A95A5;
+      --line: #D7DFE9;
+      --radius: 4px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { height: 100%; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Microsoft YaHei", "PingFang SC", "Source Han Sans SC", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .top-rule { height: 3px; background: var(--gov-red); flex: 0 0 auto; }
+
+    .header-bar {
+      background: #fff;
+      border-bottom: 1px solid #DCE3EC;
+      flex: 0 0 auto;
+    }
+
+    .header-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+    /* 单位标识占位：替换为甲方正式素材 */
+    .emblem {
+      width: 48px;
+      height: 48px;
+      flex: 0 0 48px;
+      border: 1px dashed #B9C7D9;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: #8794A6;
+      font-size: 9px;
+      letter-spacing: 1px;
+      line-height: 1.3;
+      text-align: center;
+      user-select: none;
+    }
+
+    .unit-name { font-size: 15px; font-weight: 600; letter-spacing: 1px; color: #17253A; }
+    .unit-sub { margin-top: 1px; font-size: 11px; color: var(--muted-2); letter-spacing: 0.5px; }
+
+    .platform-name {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 3px;
+      color: var(--gov-blue);
+      white-space: nowrap;
+    }
+
+    main {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 44px 24px 24px;
+      flex: 1 0 auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 580px;
+      margin: 0 auto;
+      background: var(--panel);
+      border: 1px solid #DCE3EC;
+      border-radius: 8px;
+      box-shadow: 0 16px 42px rgba(12, 40, 74, 0.09);
+      padding: 42px 48px 36px;
+      text-align: center;
+    }
+
+    .state-icon {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 18px;
+      display: block;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 21px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      color: #16243A;
+    }
+
+    .lead {
+      margin: 10px auto 0;
+      max-width: 430px;
+      font-size: 13px;
+      line-height: 1.8;
+      color: var(--muted);
+    }
+
+    .detail {
+      margin: 24px 0 0;
+      padding: 14px 18px;
+      text-align: left;
+      background: #F7F9FC;
+      border: 1px solid #E3E9F1;
+      border-radius: var(--radius);
+      font-size: 12.5px;
+      line-height: 1.9;
+      color: var(--text-2);
+    }
+
+    .detail .row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .detail .row + .row { margin-top: 6px; }
+
+    .detail .k { color: var(--muted-2); white-space: nowrap; }
+
+    .detail code {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      color: #24324A;
+      background: #EEF3F9;
+      padding: 1px 6px;
+      border-radius: 2px;
+    }
+
+    .actions {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      margin-top: 28px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 132px;
+      height: 40px;
+      padding: 0 20px;
+      border-radius: var(--radius);
+      font-family: inherit;
+      font-size: 14px;
+      letter-spacing: 1px;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+
+    .btn-primary {
+      border: 1px solid var(--gov-blue);
+      background: var(--gov-blue);
+      color: #fff;
+    }
+
+    .btn-primary:hover { background: var(--gov-blue-light); border-color: var(--gov-blue-light); }
+
+    .btn-ghost {
+      border: 1px solid #C9D6E6;
+      background: #fff;
+      color: var(--gov-blue);
+    }
+
+    .btn-ghost:hover { background: #F2F6FB; border-color: #AFC1D6; }
+
+    .meta {
+      margin: 20px 0 0;
+      font-size: 11.5px;
+      line-height: 1.8;
+      color: var(--muted-2);
+    }
+
+    .gov-footer {
+      flex: 0 0 auto;
+      padding: 0 24px 24px;
+      text-align: center;
+      font-size: 12px;
+      color: #6B7686;
+    }
+
+    .gov-footer .row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .gov-footer .sep { width: 1px; height: 11px; background: #C6CFDB; }
+    .gov-footer .muted { color: #8A95A5; }
+
+    a:focus-visible, button:focus-visible {
+      outline: 2px solid var(--gov-blue);
+      outline-offset: 2px;
+    }
+
+    @media (max-width: 720px) {
+      .header-inner { padding: 12px 18px; }
+      .platform-name { display: none; }
+      main { padding: 24px 18px; }
+      .card { padding: 32px 24px 28px; }
+      .actions { flex-direction: column; }
+      .btn { width: 100%; }
+      .detail .row { flex-direction: column; gap: 2px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-rule" aria-hidden="true"></div>
+
+  <header class="header-bar">
+    <div class="header-inner">
+      <div class="brand">
+        <!-- 占位：替换为甲方正式 Logo / 单位标识 -->
+        <div class="emblem" aria-label="单位标识占位">单位<br />标识</div>
+        <div>
+          <!-- 占位：替换为甲方单位全称 -->
+          <div class="unit-name">XX市公安局</div>
+          <div class="unit-sub">政务内网 · 内部办公系统</div>
+        </div>
+      </div>
+      <div class="platform-name">智能体平台</div>
+    </div>
+  </header>
+
+  <main>
+    <section class="card" role="alert" aria-live="assertive" aria-label="访问提示">
+      <svg class="state-icon" viewBox="0 0 56 56" aria-hidden="true">
+        <circle cx="28" cy="28" r="24" fill="#FBEDEE" stroke="#A61B29" stroke-width="2"></circle>
+        <path d="M28 16v16" fill="none" stroke="#A61B29" stroke-width="3.5" stroke-linecap="round"></path>
+        <circle cx="28" cy="39" r="2.2" fill="#A61B29"></circle>
+      </svg>
+
+      <h1 id="errorTitle">登录状态已失效</h1>
+      <p class="lead" id="errorLead">您的登录会话已过期或已在其他终端退出，请重新登录后继续使用。</p>
+
+      <div class="detail">
+        <div class="row">
+          <span class="k">错误类型</span>
+          <span id="errorType">身份认证失效</span>
+        </div>
+        <div class="row">
+          <span class="k">错误编号</span>
+          <code id="errorCode">AUTH-401</code>
+        </div>
+        <div class="row">
+          <span class="k">处理建议</span>
+          <span id="errorHint">请点击“重新登录”，使用本人账号重新进入平台。</span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <a class="btn btn-primary" href="login-preview.html">重新登录</a>
+        <button class="btn btn-ghost" id="retryButton" type="button">重试</button>
+      </div>
+
+      <p class="meta">
+        如多次重试仍无法进入，请联系系统管理员并提供上方错误编号。<br />
+        为保障账号安全，请勿向他人透露口令或验证码。
+      </p>
+    </section>
+  </main>
+
+  <footer class="gov-footer">
+    <div class="row">
+      <span>XX市公安局 · 智能体平台</span>
+      <span class="sep" aria-hidden="true"></span>
+      <span class="muted">技术支持：XXX</span>
+      <span class="sep" aria-hidden="true"></span>
+      <span class="muted">备案号：XXXXXXXX</span>
+      <span class="sep" aria-hidden="true"></span>
+      <span class="muted">内部使用 · 请勿外传</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict'
+
+      var TYPES = {
+        expired: {
+          title: '登录状态已失效',
+          lead: '您的登录会话已过期或已在其他终端退出，请重新登录后继续使用。',
+          type: '身份认证失效',
+          code: 'AUTH-401',
+          hint: '请点击“重新登录”，使用本人账号重新进入平台。'
+        },
+        denied: {
+          title: '没有访问权限',
+          lead: '当前账号未被授权使用智能体平台，或所在岗位暂未开通。',
+          type: '访问权限不足',
+          code: 'AUTH-403',
+          hint: '请联系系统管理员核实账号权限，开通后重新登录。'
+        },
+        server: {
+          title: '服务暂时不可用',
+          lead: '智能体服务暂时无法连接，可能是工作环境正在重启或后端繁忙。',
+          type: '服务连接异常',
+          code: 'SVC-503',
+          hint: '请稍候点击“重试”；如持续出现，请联系管理员。'
+        },
+        unknown: {
+          title: '访问出现问题',
+          lead: '请求未能正常完成，请重试或返回登录页重新进入。',
+          type: '未知错误',
+          code: 'SYS-500',
+          hint: '请点击“重试”；如问题持续，请联系管理员并提供错误编号。'
+        }
+      }
+
+      var type = ''
+      try {
+        type = new URLSearchParams(window.location.search).get('type') || ''
+      } catch (e) {
+        type = ''
+      }
+
+      var config = Object.prototype.hasOwnProperty.call(TYPES, type) ? TYPES[type] : TYPES.expired
+
+      document.getElementById('errorTitle').textContent = config.title
+      document.getElementById('errorLead').textContent = config.lead
+      document.getElementById('errorType').textContent = config.type
+      document.getElementById('errorCode').textContent = config.code
+      document.getElementById('errorHint').textContent = config.hint
+      document.title = config.title + ' · 智能体平台'
+
+      document.getElementById('retryButton').addEventListener('click', function () {
+        window.location.reload()
+      })
+    })()
+  </script>
+</body>
+</html>

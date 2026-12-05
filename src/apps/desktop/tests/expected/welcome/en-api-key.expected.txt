@@ -1,0 +1,8 @@
+盅友
+盅友
+Add an API key to get started
+Configure an OpenAI-compatible model to start using 盅友
+Enter API key [password]
+Save and continue [disabled]
+Set up later
+Back to sign in

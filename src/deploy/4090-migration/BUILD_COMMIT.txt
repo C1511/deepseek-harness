@@ -1,0 +1,6 @@
+fork: hz_project/deepseek-harness (盅友定制)
+client version: 0.2.2-rc.4
+client commit: c7e7f66
+upstream base: 38a6a5c965 (deepseek-harness 0.2.2-rc.3)
+image tag: dsh-zhongyou:0.2.2-rc.4-c7e7f66
+built on: txcloude (linux/amd64)

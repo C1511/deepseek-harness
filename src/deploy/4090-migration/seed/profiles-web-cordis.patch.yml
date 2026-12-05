@@ -1,0 +1,119 @@
+# 智能体平台 Web profile 补丁 —— 多用户镜像种子
+# 首次启动时由 entrypoint 复制到 $DSH_HOME/profiles/web/cordis.patch.yml，
+# 并按 HZ_VIBECODING_BASE_URL / HZ_VIBECODING_MODELS / HZ_VIBECODING_DEFAULT_MODEL 渲染。
+# 用户此后在界面里修改的 profile 不会被覆盖（除非设置 DSH_PROFILE_FORCE=1）。
+- id: workspace-controller
+  name: "@deepseek-ai/dsh-api-workspace-controller"
+  config:
+    # 新建 Workspace 落在容器内 /workspace 下
+    documentsDirectory: /workspace
+- id: ui-settings-general
+  name: "@deepseek-ai/dsh-client-ui-settings-general"
+  config:
+    welcomeNoticeVersion: 2026-09-28.1
+# 内网 vLLM 不做鉴权，关闭首启 API Key 引导；provider 不配置 apiKeyEnv。
+- id: ui-settings-models
+  name: "@deepseek-ai/dsh-client-ui-settings-models"
+  config:
+    credentialOnboarding: false
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      hz-vibecoding:
+        api: openai-completions
+        # 部署时由 HZ_VIBECODING_BASE_URL 覆盖；未提供时保留占位地址，便于快速发现漏配。
+        baseURL: http://vllm.invalid/v1
+        models:
+          - id: glm-5.3-flash
+            name: glm-5.3-flash
+          - id: glm-5.3
+            name: glm-5.3
+          - id: deepseek-flash
+            name: deepseek-flash
+          - id: kimi-for-coding
+            name: kimi-for-coding
+          - id: k3-256k
+            name: k3-256k
+          - id: gpt-6.1-sol
+            name: gpt-6.1-sol
+          - id: gpt-6-sol
+            name: gpt-6-sol
+          - id: gpt-5.6-sol
+            name: gpt-5.6-sol
+          - id: gpt-6-astra
+            name: gpt-6-astra
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: hz-vibecoding
+    model: glm-5.3-flash
+- id: agent-preset-registry
+  name: "@deepseek-ai/dsh-agent-preset-registry"
+  config:
+    default: standard
+    selectedDefault: ptc
+- id: ptc-runtime
+  name: "@deepseek-ai/dsh-ptc-runtime-node"
+  config:
+    executionMode: persistent-in-memory
+    scriptPersistence: false
+- id: ui-theme
+  name: "@deepseek-ai/dsh-client-ui-theme"
+  config:
+    preference: system
+# 关闭公网账号与插件市场入口：内网使用共享模型 Key，不需要 DeepSeek 账号体系。
+- id: deepseek-account
+  name: "@deepseek-ai/dsh-deepseek-account"
+  disabled: true
+- id: llm-deepseek-account
+  name: "@deepseek-ai/dsh-llm-deepseek-account"
+  disabled: true
+- id: ui-settings-account
+  name: "@deepseek-ai/dsh-client-ui-settings-account"
+  disabled: true
+- id: ui-account-notifications
+  name: "@deepseek-ai/dsh-client-ui-account-notifications"
+  disabled: true
+- id: plugin-market
+  name: "@deepseek-ai/dsh-plugin-market"
+  disabled: true
+- id: ui-plugin-market
+  name: "@deepseek-ai/dsh-client-ui-plugin-market"
+  disabled: true
+# 内网不需要 DeepSeek 网页搜索设置，隐藏该设置页。
+- id: ui-settings-web-search
+  name: "@deepseek-ai/dsh-client-ui-settings-web-search"
+  disabled: true
+# 不使用 DeepSeek 官方模型通道，只保留内网 vLLM 自定义 provider。
+- id: llm-deepseek
+  name: "@deepseek-ai/dsh-llm-deepseek-api-key"
+  disabled: true
+# 隐藏插件管理与插件清单页面，避免暴露 DSH 插件包名。
+- id: ui-plugin-manager
+  name: "@deepseek-ai/dsh-client-ui-plugin-manager"
+  disabled: true
+- id: ui-settings-plugins
+  name: "@deepseek-ai/dsh-client-ui-settings-plugins"
+  disabled: true
+- id: ui-settings-plugin-inventory
+  name: "@deepseek-ai/dsh-client-ui-settings-plugin-inventory"
+  disabled: true
+# 产品埋点依赖 deepseekAccount 服务；账号关闭后一并禁用，避免启动时 pending 警告。
+- id: product-analytics
+  name: "@deepseek-ai/dsh-client-product-analytics"
+  disabled: true
+# 会话日志上传默认开启(enabled 缺省 true);虽只随官方 DeepSeek 请求发送,
+# 离线内网仍显式关闭。
+- id: session-log-deepseek
+  config:
+    enabled: false
+# 欢迎界面 composer 的 skill 分类菜单依赖 provider 白名单(web-app bundle 中
+# ui-skill.quickActionProviders = ['盅友']),而『盅友』这个 provider 由 skill-office
+# 在 publicService 打开时才注册。镜像里没有 DSH_DESKTOP_SKILLS_DIR 环境变量,
+# 默认 publicService 为 false,导致技能列表被白名单全部过滤、菜单点开为空。
+# 这里显式打开并指向镜像自带的 skills 目录(30 个 public-* 技能)。
+- id: skill-office
+  config:
+    publicService: true
+    publicSkillDir: /opt/dsh-src/skills

@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# =====================================================================
+# 智能体平台 · 一键部署脚本（Ubuntu/Debian + Docker）
+# Nginx 以独立容器 dsh-nginx 运行，宿主机不需要安装 nginx。
+#
+# 使用：
+#   1) cp multi-user/deploy/deploy.sh.template multi-user/deploy/deploy.sh
+#   2) vim multi-user/deploy/deploy.sh    # 只改下面「需要填写」区块
+#   3) sudo bash multi-user/deploy/deploy.sh
+#
+# 脚本会：加载镜像 → 初始化目录/密钥 → 生成证书（可选）→ 启动门户 →
+#         生成用户路由 → 启动 Nginx 容器 → 创建测试账号 → 打印访问信息。
+# 可重复执行；已存在的账号、密钥、证书不会被覆盖。
+# =====================================================================
+set -euo pipefail
+
+# ============================== 需要填写 ==============================
+PLATFORM_DOMAIN="agent.example.gov.cn"   # 浏览器访问的域名；没有域名可填服务器 IP
+PUBLIC_ORIGIN=""                         # 留空 = https://$PLATFORM_DOMAIN
+TLS_CERT=""                              # 首次部署时正式证书的来源路径；留空 = /local_data/dsh/nginx/tls/server.crt
+TLS_KEY=""                               # 首次部署时私钥的来源路径；留空 = /local_data/dsh/nginx/tls/server.key
+ALLOW_SELF_SIGNED=1                      # 没有正式证书时自动生成自签证书（仅测试用）
+
+DSH_IMAGE=${DSH_IMAGE:-"dsh-zhongyou:20261204"}
+DSH_IMAGE_TAR=${DSH_IMAGE_TAR:-""}                 # 例如 /root/dsh-zhongyou-20261204.tar；填写则自动 docker load
+
+DSH_PORTAL_IMAGE=${DSH_PORTAL_IMAGE:-"dsh-portal:0.1.0"}
+DSH_PORTAL_IMAGE_TAR=${DSH_PORTAL_IMAGE_TAR:-""}   # 例如 /root/dsh-portal-0.1.0.tar；内网离线部署必填
+
+DSH_NGINX_IMAGE=${DSH_NGINX_IMAGE:-"nginx:1.30.8"}
+DSH_NGINX_IMAGE_TAR=${DSH_NGINX_IMAGE_TAR:-""}     # 例如 /root/nginx-1.30.8.tar；内网离线部署必填
+
+DSH_SLOT_MAX=50                          # 账号上限；后期扩容改这里（例如 200），再重跑本脚本
+
+HZ_VIBECODING_BASE_URL="http://<vllm-host>:8000/v1"   # 内网 vLLM 的 OpenAI 兼容地址
+HZ_VIBECODING_MODELS="glm-5.3-flash,glm-5.3"       # 模型 id，逗号分隔
+HZ_VIBECODING_DEFAULT_MODEL="glm-5.3-flash"
+VLLM_KEY="internal"                      # vLLM 无鉴权就保留 internal
+
+CREATE_TEST_USER=1                       # 1=自动创建测试账号
+TEST_USER="testuser"
+TEST_DISPLAY="测试账号"
+# ======================================================================
+
+ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+DATA_ROOT=${DSH_DATA_ROOT:-/local_data/dsh}
+BACKUP_DIR=${DSH_BACKUP_DIR:-/baoyu_ss_data/dsh-backups}
+KEY_FILE="$DATA_ROOT/secrets/vllm.key"
+
+log() { printf '\n[deploy] %s\n' "$*"; }
+die() { printf '\n[deploy] 错误：%s\n' "$*" >&2; exit 1; }
+
+# ---------- 基础检查 ----------
+[ "$(id -u)" -eq 0 ] || die "请以 root 运行：sudo bash $0"
+command -v docker >/dev/null 2>&1 || die "未找到 docker"
+docker compose version >/dev/null 2>&1 || die "需要 docker compose 插件"
+[ -n "$PLATFORM_DOMAIN" ] || die "请填写 PLATFORM_DOMAIN"
+[ -z "$DSH_NGINX_IMAGE_TAR" ] || [ -r "$DSH_NGINX_IMAGE_TAR" ] || die "Nginx 镜像包不可读：$DSH_NGINX_IMAGE_TAR"
+
+PUBLIC_ORIGIN=${PUBLIC_ORIGIN:-https://$PLATFORM_DOMAIN}
+TLS_CERT=${TLS_CERT:-$DATA_ROOT/nginx/tls/server.crt}
+TLS_KEY=${TLS_KEY:-$DATA_ROOT/nginx/tls/server.key}
+
+# ---------- 目录 ----------
+log "初始化数据目录：$DATA_ROOT"
+install -d -m 700 "$DATA_ROOT" "$DATA_ROOT/gateway" "$DATA_ROOT/users" "$DATA_ROOT/secrets" "$DATA_ROOT/nginx/tls"
+install -d -m 700 "$BACKUP_DIR" "$BACKUP_DIR/deleted"
+
+# ---------- 镜像 ----------
+if [ -n "$DSH_IMAGE_TAR" ]; then
+  [ -r "$DSH_IMAGE_TAR" ] || die "镜像包不可读：$DSH_IMAGE_TAR"
+  log "加载镜像：$DSH_IMAGE_TAR"
+  docker load -i "$DSH_IMAGE_TAR"
+fi
+docker image inspect "$DSH_IMAGE" >/dev/null 2>&1 \
+  || die "镜像不存在：$DSH_IMAGE。请填写 DSH_IMAGE_TAR，或先执行 docker load"
+
+# ---------- 模型密钥 ----------
+if [ ! -s "$KEY_FILE" ]; then
+  printf '%s' "${VLLM_KEY:-internal}" > "$KEY_FILE"
+  chmod 400 "$KEY_FILE"
+  log "已写入模型密钥（$KEY_FILE）"
+else
+  log "沿用已有模型密钥：$KEY_FILE"
+fi
+# DSH 容器以 uid 1000 运行，密钥必须对它可读（当前 vLLM 不做鉴权，内容可为 internal）
+chown "${DSH_RUN_UID:-1000}:${DSH_RUN_GID:-1000}" "$KEY_FILE" 2>/dev/null || true
+chmod 400 "$KEY_FILE"
+
+# ---------- TLS 证书 ----------
+# 证书首次部署后以 $DATA_ROOT/nginx/tls 为准，重跑不会覆盖；缺少证书时才准备来源路径上的证书
+if [ ! -r "$DATA_ROOT/nginx/tls/server.crt" ] || [ ! -r "$DATA_ROOT/nginx/tls/server.key" ]; then
+  if [ ! -r "$TLS_CERT" ] || [ ! -r "$TLS_KEY" ]; then
+    if [ "$ALLOW_SELF_SIGNED" != "1" ]; then
+      die "证书不存在：$TLS_CERT / $TLS_KEY。请填写正式证书路径，或设置 ALLOW_SELF_SIGNED=1"
+    fi
+    command -v openssl >/dev/null 2>&1 || die "需要 openssl 生成自签证书"
+    log "生成自签证书（仅供测试）：$TLS_CERT"
+    install -d -m 700 "$(dirname "$TLS_CERT")"
+    if [[ "$PLATFORM_DOMAIN" =~ ^[0-9.]+$ ]]; then
+      SAN="IP:$PLATFORM_DOMAIN"
+    else
+      SAN="DNS:$PLATFORM_DOMAIN"
+    fi
+    openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
+      -subj "/CN=$PLATFORM_DOMAIN" -addext "subjectAltName=$SAN" \
+      -keyout "$TLS_KEY" -out "$TLS_CERT" >/dev/null 2>&1
+    chmod 600 "$TLS_KEY"
+  fi
+fi
+
+# ---------- 启动门户与 Nginx 容器 ----------
+log "启动门户与 Nginx 容器"
+export PUBLIC_ORIGIN PLATFORM_DOMAIN TLS_CERT TLS_KEY
+export DSH_IMAGE DSH_DATA_ROOT="$DATA_ROOT" DSH_BACKUP_DIR="$BACKUP_DIR"
+export DSH_PORTAL_IMAGE DSH_PORTAL_IMAGE_TAR DSH_SLOT_MAX
+export DSH_NGINX_IMAGE DSH_NGINX_IMAGE_TAR
+export HZ_VIBECODING_BASE_URL HZ_VIBECODING_MODELS HZ_VIBECODING_DEFAULT_MODEL
+bash "$ROOT_DIR/deploy/install.sh"
+
+# ---------- 测试账号 ----------
+if [ "$CREATE_TEST_USER" = "1" ]; then
+  if docker exec dsh-portal node /app/scripts/userctl.mjs list 2>/dev/null \
+      | awk 'NR>1 {print $1}' | grep -qx "$TEST_USER"; then
+    log "测试账号已存在：$TEST_USER（重置口令：userctl passwd $TEST_USER）"
+  else
+    log "创建测试账号：$TEST_USER"
+    docker exec dsh-portal node /app/scripts/userctl.mjs add "$TEST_USER" --display "$TEST_DISPLAY"
+    log "更新 Nginx 路由"
+    bash "$ROOT_DIR/scripts/apply-routes.sh"
+  fi
+fi
+
+# ---------- 结果 ----------
+cat <<EOF
+
+==================== 部署完成 ====================
+访问地址：$PUBLIC_ORIGIN/
+测试账号：$TEST_USER（初始口令见上面的输出，首次登录会要求改密）
+
+查看状态：
+  docker ps --filter name=dsh-            # dsh-portal、dsh-nginx、dsh-u-<槽位>
+  docker logs -f dsh-portal
+  docker logs -f dsh-nginx                # Nginx 访问日志与错误日志
+  docker exec dsh-nginx nginx -t
+  docker exec dsh-portal node /app/scripts/routes.mjs --data-root $DATA_ROOT --out $DATA_ROOT/nginx/snippets/dsh-routes.conf --check
+
+删除测试账号（连同容器与数据，默认归档到 $BACKUP_DIR/deleted）：
+  docker exec -it dsh-portal node /app/scripts/userctl.mjs delete $TEST_USER --yes
+
+新增账号（每次增删账号后都要更新路由）：
+  docker exec -it dsh-portal node /app/scripts/userctl.mjs add <用户名> --display 姓名
+  bash multi-user/scripts/apply-routes.sh
+
+扩容到 50 个以上：
+  修改本脚本顶部的 DSH_SLOT_MAX（例如 200），再重跑本脚本
+
+更换证书、升级 Nginx、故障排查：
+  见 multi-user/nginx/README.md
+
+如需只删数据不归档：
+  docker exec -it dsh-portal node /app/scripts/userctl.mjs delete $TEST_USER --yes --no-archive
+==================================================
+EOF

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="智能体平台">
+  <rect width="64" height="64" rx="12" fill="#0B3B6F"/>
+  <path d="M18 22h12v12H18zM34 22h12v12H34zM18 38h12v12H18z" fill="#FFFFFF" opacity="0.92"/>
+  <circle cx="46" cy="44" r="8" fill="#D9C08A"/>
+  <path d="M32 28h2M30 34v4M24 40h10" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" opacity="0.65"/>
+</svg>

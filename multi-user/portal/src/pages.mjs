@@ -1,0 +1,632 @@
+/** 政务风页面模板：登录、启动中、错误、修改口令。所有资源内联，无外网依赖。 */
+import { config } from './config.mjs'
+
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+/** 把值安全地嵌进内联脚本。 */
+function scriptJson(value) {
+  return JSON.stringify(value).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')
+}
+
+const FAVICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230B3B6F'/%3E%3Cpath d='M9 10h14v2H9zm0 5h14v2H9zm0 5h9v2H9z' fill='%23fff'/%3E%3C/svg%3E"
+
+const BASE_CSS = `
+:root {
+  --gov-blue: #0B3B6F;
+  --gov-blue-dark: #082E57;
+  --gov-blue-light: #14518F;
+  --gov-red: #A61B29;
+  --gold: #D9C08A;
+  --bg: #EDF1F6;
+  --panel: #FFFFFF;
+  --text: #1B2838;
+  --text-2: #3E4C5E;
+  --muted: #5B6675;
+  --muted-2: #8A95A5;
+  --line: #D7DFE9;
+  --field: #FAFBFD;
+  --ok: #1E7A4C;
+  --err: #A61B29;
+  --radius: 4px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Microsoft YaHei", "PingFang SC", "Source Han Sans SC", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  display: flex;
+  flex-direction: column;
+}
+.top-rule { height: 3px; background: var(--gov-red); flex: 0 0 auto; }
+a { color: var(--gov-blue); text-decoration: none; }
+a:hover { text-decoration: underline; }
+button, input { font-family: inherit; }
+button:focus-visible, a:focus-visible, input:focus-visible, img:focus-visible {
+  outline: 2px solid var(--gov-blue);
+  outline-offset: 2px;
+}
+.gov-footer {
+  flex: 0 0 auto;
+  padding: 0 24px 24px;
+  text-align: center;
+  font-size: 12px;
+  color: #6B7686;
+}
+.gov-footer .row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+}
+.gov-footer .sep { width: 1px; height: 11px; background: #C6CFDB; }
+.gov-footer .muted { color: #8A95A5; }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 132px;
+  height: 40px;
+  padding: 0 20px;
+  border-radius: var(--radius);
+  font-size: 14px;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.btn-primary { border: 1px solid var(--gov-blue); background: var(--gov-blue); color: #fff; }
+.btn-primary:hover { background: var(--gov-blue-light); border-color: var(--gov-blue-light); text-decoration: none; }
+.btn-ghost { border: 1px solid #C9D6E6; background: #fff; color: var(--gov-blue); }
+.btn-ghost:hover { background: #F2F6FB; border-color: #AFC1D6; text-decoration: none; }
+.header-bar { background: var(--panel); border-bottom: 1px solid #DCE3EC; flex: 0 0 auto; }
+.header-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 14px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.emblem {
+  width: 48px; height: 48px; flex: 0 0 48px;
+  border: 1px dashed #B9C7D9; border-radius: 50%;
+  display: grid; place-items: center;
+  color: #8794A6; font-size: 9px; letter-spacing: 1px; line-height: 1.3; text-align: center;
+  user-select: none;
+}
+.unit-name { font-size: 15px; font-weight: 600; letter-spacing: 1px; color: #17253A; }
+.unit-sub { margin-top: 1px; font-size: 11px; color: var(--muted-2); letter-spacing: 0.5px; }
+.platform-name { font-size: 15px; font-weight: 600; letter-spacing: 3px; color: var(--gov-blue); white-space: nowrap; }
+@media (max-width: 720px) {
+  .header-inner { padding: 12px 18px; }
+  .platform-name { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+`
+
+const LOGIN_CSS = `
+.page { width: 100%; max-width: 1120px; margin: 0 auto; padding: 42px 24px 26px; flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; }
+.frame { display: grid; grid-template-columns: 460px minmax(0, 1fr); min-height: 620px; background: var(--panel); border: 1px solid #DCE3EC; border-radius: 8px; overflow: hidden; box-shadow: 0 18px 48px rgba(12, 40, 74, 0.10); }
+.visual { position: relative; overflow: hidden; background: var(--gov-blue); color: #fff; padding: 52px 44px 34px; display: flex; flex-direction: column; }
+.visual::before, .visual::after { content: ""; position: absolute; border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 50%; pointer-events: none; }
+.visual::before { width: 420px; height: 420px; right: -190px; bottom: -180px; }
+.visual::after { width: 300px; height: 300px; right: -130px; bottom: -120px; }
+.visual-top { position: relative; z-index: 1; display: flex; align-items: center; gap: 14px; }
+.visual .emblem { width: 56px; height: 56px; flex: 0 0 56px; border-color: rgba(255, 255, 255, 0.48); color: rgba(255, 255, 255, 0.66); font-size: 10px; }
+.visual .unit-name { color: #fff; }
+.visual .unit-sub { color: rgba(255, 255, 255, 0.58); }
+.visual-main { position: relative; z-index: 1; margin-top: 46px; }
+.red-bar { width: 36px; height: 3px; background: var(--gold); margin-bottom: 20px; }
+.visual h1 { margin: 0; font-size: 36px; font-weight: 700; letter-spacing: 3px; line-height: 1.25; }
+.visual .en { margin: 10px 0 0; font-size: 10px; letter-spacing: 3px; color: rgba(255, 255, 255, 0.48); text-transform: uppercase; }
+.visual .lead { margin: 26px 0 0; font-size: 14px; line-height: 2; color: rgba(255, 255, 255, 0.84); }
+.points { position: relative; z-index: 1; margin: 26px 0 0; padding: 0; list-style: none; }
+.points li { position: relative; padding-left: 16px; margin-bottom: 12px; font-size: 13px; line-height: 1.7; color: rgba(255, 255, 255, 0.76); }
+.points li::before { content: ""; position: absolute; left: 0; top: 9px; width: 5px; height: 5px; background: var(--gold); }
+.visual-foot { position: relative; z-index: 1; margin-top: auto; padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, 0.12); font-size: 11px; line-height: 1.8; color: rgba(255, 255, 255, 0.52); letter-spacing: 0.5px; }
+.login { padding: 56px 64px 44px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.login-head h2 { margin: 0; font-size: 23px; font-weight: 600; letter-spacing: 1px; color: #16243A; }
+.login-head p { margin: 9px 0 0; font-size: 13px; color: var(--muted); }
+.net-tag { display: inline-flex; align-items: center; gap: 6px; margin-left: 2px; padding: 2px 8px; border: 1px solid #C9D6E6; border-radius: 2px; font-size: 11px; color: var(--gov-blue); background: #F5F8FC; letter-spacing: 0.5px; vertical-align: 2px; }
+.net-tag::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--gov-blue); }
+form { margin-top: 30px; }
+.field { display: block; margin-bottom: 18px; }
+.field > .label { display: block; margin-bottom: 8px; font-size: 13px; color: var(--text-2); letter-spacing: 0.5px; }
+input[type="text"], input[type="password"] { width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--field); color: var(--text); font-size: 14px; outline: none; transition: border-color 0.15s, box-shadow 0.15s, background 0.15s; }
+input[type="text"]::placeholder, input[type="password"]::placeholder { color: #A7B1BF; }
+input[type="text"]:hover, input[type="password"]:hover { border-color: #C2CEDD; }
+input[type="text"]:focus, input[type="password"]:focus { border-color: var(--gov-blue); background: #fff; box-shadow: 0 0 0 3px rgba(11, 59, 111, 0.10); }
+.input-wrap { position: relative; display: block; }
+.input-wrap input { padding-right: 52px; }
+.text-toggle { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); height: 30px; padding: 0 8px; border: 0; border-radius: 3px; background: transparent; color: var(--gov-blue); font-size: 12px; cursor: pointer; }
+.text-toggle:hover { background: #EDF2F8; }
+.captcha-row { display: grid; grid-template-columns: minmax(0, 1fr) 112px 58px; align-items: center; gap: 8px; }
+#captchaImg { display: block; width: 112px; height: 42px; border: 1px solid var(--line); border-radius: var(--radius); background: #F2F5F9; cursor: pointer; }
+.refresh { padding: 0; border: 0; background: transparent; color: var(--gov-blue); font-size: 12px; cursor: pointer; text-align: left; white-space: nowrap; }
+.refresh:hover { text-decoration: underline; }
+.options { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 6px; font-size: 12.5px; color: var(--muted); }
+.checkbox { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; }
+.checkbox input { width: 14px; height: 14px; margin: 0; accent-color: var(--gov-blue); cursor: pointer; }
+.msg { min-height: 21px; margin: 8px 0 4px; font-size: 12.5px; line-height: 1.6; color: var(--err); display: flex; align-items: center; gap: 6px; }
+.msg.ok { color: var(--ok); }
+.msg:empty { visibility: hidden; }
+.submit { width: 100%; height: 44px; margin-top: 6px; border: 0; border-radius: var(--radius); background: var(--gov-blue); color: #fff; font-size: 15px; font-weight: 500; letter-spacing: 5px; text-indent: 5px; cursor: pointer; transition: background 0.15s; }
+.submit:hover { background: var(--gov-blue-light); }
+.submit:active { background: var(--gov-blue-dark); }
+.submit:disabled { background: #6E88A6; cursor: default; }
+.tip { margin: 16px 0 0; font-size: 11.5px; line-height: 1.8; color: var(--muted-2); text-align: center; }
+.security-note { display: flex; align-items: flex-start; gap: 7px; margin-top: 22px; padding-top: 16px; border-top: 1px solid #EDF1F6; font-size: 11.5px; line-height: 1.7; color: var(--muted-2); }
+.security-note svg { flex: 0 0 14px; margin-top: 2px; color: #93A0B1; }
+@media (max-width: 980px) {
+  .page { padding: 24px 18px; }
+  .frame { grid-template-columns: 1fr; min-height: 0; }
+  .visual { padding: 34px 30px 26px; }
+  .visual-main { margin-top: 26px; }
+  .visual h1 { font-size: 30px; }
+  .points { display: none; }
+  .visual-foot { margin-top: 24px; }
+  .login { padding: 34px 30px 30px; }
+}
+@media (max-width: 520px) {
+  .visual-top { gap: 10px; }
+  .visual .emblem { width: 46px; height: 46px; flex-basis: 46px; font-size: 9px; }
+  .login { padding: 28px 20px 24px; }
+  .login-head h2 { font-size: 20px; }
+  .captcha-row { grid-template-columns: minmax(0, 1fr) 96px; }
+  #captchaImg { width: 96px; height: 42px; }
+  .refresh { grid-column: 1 / -1; text-align: right; }
+  .options { flex-direction: column; align-items: flex-start; gap: 8px; }
+}
+`
+
+const CARD_CSS = `
+main { width: 100%; max-width: 1120px; margin: 0 auto; padding: 44px 24px 24px; flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; }
+.card { width: 100%; max-width: 620px; margin: 0 auto; background: var(--panel); border: 1px solid #DCE3EC; border-radius: 8px; box-shadow: 0 16px 42px rgba(12, 40, 74, 0.09); padding: 42px 48px 36px; text-align: center; }
+.card.wide { max-width: 560px; text-align: left; }
+.state-icon { width: 56px; height: 56px; margin: 0 auto 18px; display: block; }
+.spinner { animation: spin 1.1s linear infinite; transform-origin: 50% 50%; }
+@keyframes spin { to { transform: rotate(360deg); } }
+h1 { margin: 0; font-size: 21px; font-weight: 600; letter-spacing: 1px; color: #16243A; }
+.lead { margin: 10px 0 0; font-size: 13px; line-height: 1.8; color: var(--muted); }
+.steps { margin: 26px 0 0; padding: 16px 20px; text-align: left; background: #F7F9FC; border: 1px solid #E3E9F1; border-radius: var(--radius); }
+.step { display: flex; align-items: flex-start; gap: 12px; padding: 9px 0; font-size: 13px; }
+.step + .step { border-top: 1px dashed #E3E9F1; }
+.step .dot { width: 18px; height: 18px; flex: 0 0 18px; margin-top: 1px; border: 1px solid #C9D6E6; border-radius: 50%; display: grid; place-items: center; background: #fff; font-size: 11px; color: #fff; }
+.step.done .dot { background: var(--gov-blue); border-color: var(--gov-blue); }
+.step.current .dot { border-color: var(--gov-blue); }
+.step.current .dot::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--gov-blue); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { opacity: 0.35; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1); } }
+.step .txt { min-width: 0; }
+.step .txt strong { display: block; font-size: 13px; font-weight: 600; color: #24324A; }
+.step .txt span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted-2); }
+.progress { height: 3px; margin-top: 22px; background: #E3E9F1; border-radius: 2px; overflow: hidden; }
+.progress::after { content: ""; display: block; width: 38%; height: 100%; background: var(--gov-blue); animation: slide 1.5s ease-in-out infinite; }
+@keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(320%); } }
+.actions { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 28px; flex-wrap: wrap; }
+.actions[hidden], .progress[hidden] { display: none; }
+.meta { margin: 22px 0 0; padding-top: 16px; border-top: 1px solid #EDF1F6; font-size: 11.5px; line-height: 1.8; color: var(--muted-2); }
+.meta code { font-family: Consolas, "Courier New", monospace; font-size: 11.5px; color: var(--text-2); background: #F2F5F9; padding: 1px 5px; border-radius: 2px; }
+.code-badge { display: inline-block; margin-top: 14px; padding: 3px 10px; border: 1px solid #E7C9CE; border-radius: 2px; background: #FCF5F6; color: var(--gov-red); font-size: 12px; letter-spacing: 1px; }
+.field { display: block; margin-bottom: 16px; }
+.field > .label { display: block; margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
+.field input { width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--field); color: var(--text); font-size: 14px; outline: none; }
+.field input:focus { border-color: var(--gov-blue); background: #fff; box-shadow: 0 0 0 3px rgba(11, 59, 111, 0.10); }
+.form-hint { margin: -4px 0 14px; font-size: 12px; line-height: 1.7; color: var(--muted-2); }
+.form-msg { min-height: 21px; margin: 0 0 10px; font-size: 12.5px; color: var(--err); }
+.form-msg.ok { color: var(--ok); }
+.form-msg:empty { visibility: hidden; }
+@media (max-width: 720px) {
+  main { padding: 24px 18px; }
+  .card { padding: 32px 24px 28px; }
+  .actions { flex-direction: column; }
+  .actions .btn { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner, .step.current .dot::after, .progress::after { animation: none; }
+  * { transition: none !important; }
+}
+`
+
+function document({ title, css, body, script = '' }) {
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="theme-color" content="#0B3B6F" />
+<title>${escapeHtml(title)}</title>
+<link rel="icon" href="${FAVICON}" />
+<style>${BASE_CSS}${css}</style>
+</head>
+<body>
+${body}
+${script ? `<script>${script}</script>` : ''}
+</body>
+</html>`
+}
+
+function footer() {
+  return `<footer class="gov-footer">
+  <div class="row">
+    <span>${escapeHtml(config.brandUnit)} · ${escapeHtml(config.brandPlatform)}</span>
+    <span class="sep" aria-hidden="true"></span>
+    <span class="muted">${escapeHtml(config.brandFooterTech)}</span>
+    <span class="sep" aria-hidden="true"></span>
+    <span class="muted">${escapeHtml(config.brandFooterRecord)}</span>
+    <span class="sep" aria-hidden="true"></span>
+    <span class="muted">内部使用 · 请勿外传</span>
+  </div>
+</footer>`
+}
+
+function headerBar() {
+  return `<header class="header-bar">
+  <div class="header-inner">
+    <div class="brand">
+      <div class="emblem" aria-label="单位标识占位">单位<br />标识</div>
+      <div>
+        <div class="unit-name">${escapeHtml(config.brandUnit)}</div>
+        <div class="unit-sub">${escapeHtml(config.brandUnitSub)}</div>
+      </div>
+    </div>
+    <div class="platform-name">${escapeHtml(config.brandPlatform)}</div>
+  </div>
+</header>`
+}
+
+export function renderLogin({ csrf, username = '', error = '' }) {
+  const body = `<div class="top-rule" aria-hidden="true"></div>
+<div class="page">
+  <main class="frame">
+    <section class="visual" aria-label="平台信息">
+      <div class="visual-top">
+        <div class="emblem" aria-label="单位标识占位">单位<br />标识</div>
+        <div>
+          <div class="unit-name">${escapeHtml(config.brandUnit)}</div>
+          <div class="unit-sub">${escapeHtml(config.brandUnitSub)}</div>
+        </div>
+      </div>
+      <div class="visual-main">
+        <div class="red-bar" aria-hidden="true"></div>
+        <h1>${escapeHtml(config.brandPlatform)}</h1>
+        <p class="en">Intelligent Agent Platform</p>
+        <p class="lead">面向全局民警的智能体工作台<br />统一入口 · 一人一空间 · 全程留痕</p>
+      </div>
+      <ul class="points">
+        <li>独立空间：会话、文件与运行环境按人隔离</li>
+        <li>连续工作：任务与上下文自动留存，随时接续</li>
+        <li>内网运行：模型与数据均不出政务内网</li>
+      </ul>
+      <div class="visual-foot">本系统仅限授权人员使用，请妥善保管账号与口令。</div>
+    </section>
+
+    <section class="login" aria-label="用户登录">
+      <div class="login-head">
+        <h2>用户登录 <span class="net-tag">政务内网</span></h2>
+        <p>请使用统一分配的账号登录平台</p>
+      </div>
+
+      <form id="loginForm" method="post" action="/login" autocomplete="on">
+        <input type="hidden" name="csrf_token" value="${escapeHtml(csrf)}" />
+
+        <label class="field" for="username">
+          <span class="label">用户名</span>
+          <input id="username" name="username" type="text" autocomplete="username"
+            placeholder="请输入用户名" spellcheck="false" maxlength="64" required
+            value="${escapeHtml(username)}" />
+        </label>
+
+        <label class="field" for="password">
+          <span class="label">密码</span>
+          <span class="input-wrap">
+            <input id="password" name="password" type="password" autocomplete="current-password"
+              placeholder="请输入密码" maxlength="128" required />
+            <button class="text-toggle" id="togglePassword" type="button" aria-label="显示密码" aria-pressed="false">显示</button>
+          </span>
+        </label>
+
+        <label class="field" for="captcha">
+          <span class="label">验证码</span>
+          <span class="captcha-row">
+            <input id="captcha" name="captcha" type="text" autocomplete="off"
+              placeholder="请输入验证码" spellcheck="false" maxlength="4" required />
+            <img id="captchaImg" src="/captcha.svg" width="112" height="42" alt="验证码，点击刷新" tabindex="0" />
+            <button class="refresh" id="refreshCaptcha" type="button">换一张</button>
+          </span>
+        </label>
+
+        <div class="options">
+          <label class="checkbox" for="remember">
+            <input id="remember" type="checkbox" />
+            <span>记住用户名</span>
+          </label>
+          <a class="link" id="forgotPassword" href="#" role="button">忘记密码？</a>
+        </div>
+
+        <div class="msg" id="message" role="alert" aria-live="polite">${escapeHtml(error)}</div>
+
+        <button class="submit" id="submitButton" type="submit">登 录</button>
+        <p class="tip">建议使用 Chrome / Edge 浏览器，分辨率 1366×768 及以上</p>
+      </form>
+
+      <div class="security-note">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="10" width="16" height="10" rx="2"></rect>
+          <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+        </svg>
+        <span>账号仅限本人使用，请勿共享口令；离开终端时请及时退出登录。</span>
+      </div>
+    </section>
+  </main>
+  ${footer()}
+</div>`
+
+  const script = `(function () {
+  'use strict'
+  var form = document.getElementById('loginForm')
+  var username = document.getElementById('username')
+  var password = document.getElementById('password')
+  var captcha = document.getElementById('captcha')
+  var remember = document.getElementById('remember')
+  var message = document.getElementById('message')
+  var submitButton = document.getElementById('submitButton')
+  var togglePassword = document.getElementById('togglePassword')
+  var captchaImg = document.getElementById('captchaImg')
+  var refreshCaptcha = document.getElementById('refreshCaptcha')
+  var forgotPassword = document.getElementById('forgotPassword')
+  var KEY = 'dsh_login_username'
+
+  function refreshImage() {
+    captchaImg.src = '/captcha.svg?t=' + String(Date.now())
+  }
+
+  function focusField(field) {
+    try { field.focus({ preventScroll: false }) } catch (e) { field.focus() }
+  }
+
+  try {
+    var saved = window.localStorage.getItem(KEY)
+    if (saved && !username.value) {
+      username.value = saved
+      remember.checked = true
+    }
+  } catch (e) { /* 本地存储不可用时忽略 */ }
+
+  togglePassword.addEventListener('click', function () {
+    var showing = password.type === 'text'
+    password.type = showing ? 'password' : 'text'
+    togglePassword.textContent = showing ? '显示' : '隐藏'
+    togglePassword.setAttribute('aria-label', showing ? '显示密码' : '隐藏密码')
+    togglePassword.setAttribute('aria-pressed', showing ? 'false' : 'true')
+    focusField(password)
+  })
+
+  captchaImg.addEventListener('click', function () { refreshImage(); captcha.value = ''; focusField(captcha) })
+  captchaImg.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); refreshImage(); captcha.value = '' }
+  })
+  refreshCaptcha.addEventListener('click', function () { refreshImage(); captcha.value = ''; focusField(captcha) })
+
+  forgotPassword.addEventListener('click', function (event) {
+    event.preventDefault()
+    message.textContent = '请联系系统管理员重置密码。'
+    message.className = 'msg'
+  })
+
+  form.addEventListener('submit', function () {
+    try {
+      if (remember.checked) window.localStorage.setItem(KEY, username.value.trim())
+      else window.localStorage.removeItem(KEY)
+    } catch (e) { /* 忽略 */ }
+    submitButton.disabled = true
+    submitButton.textContent = '登录中…'
+  })
+})()`
+
+  return document({ title: `${config.brandPlatform} · 用户登录`, css: LOGIN_CSS, body, script })
+}
+
+export function renderStarting({ next, display }) {
+  const body = `<div class="top-rule" aria-hidden="true"></div>
+${headerBar()}
+<main>
+  <section class="card" role="status" aria-live="polite" aria-label="工作环境状态">
+    <svg class="state-icon spinner" viewBox="0 0 56 56" aria-hidden="true">
+      <circle cx="28" cy="28" r="24" fill="none" stroke="#DCE4EE" stroke-width="3"></circle>
+      <circle cx="28" cy="28" r="24" fill="none" stroke="#0B3B6F" stroke-width="3" stroke-linecap="round" stroke-dasharray="46 105"></circle>
+    </svg>
+    <h1 id="stateTitle">正在为您准备工作环境</h1>
+    <p class="lead" id="stateLead">首次登录需要初始化独立空间，通常在一分钟内完成，请稍候。</p>
+
+    <div class="steps">
+      <div class="step done" id="step1">
+        <span class="dot">✓</span>
+        <span class="txt"><strong>身份校验</strong><span>账号与会话已确认</span></span>
+      </div>
+      <div class="step current" id="step2">
+        <span class="dot"></span>
+        <span class="txt"><strong>启动工作环境</strong><span>正在分配独立实例与数据空间</span></span>
+      </div>
+      <div class="step" id="step3">
+        <span class="dot"></span>
+        <span class="txt"><strong>进入工作台</strong><span>就绪后自动跳转</span></span>
+      </div>
+    </div>
+
+    <div class="progress" id="progress" aria-hidden="true"></div>
+
+    <div class="actions" id="actions" hidden>
+      <a class="btn btn-primary" id="retryLink" href="#">重新尝试</a>
+      <a class="btn btn-ghost" href="/login">返回登录页</a>
+    </div>
+
+    <p class="meta">当前用户：<code>${escapeHtml(display || '')}</code> · 如长时间无响应，请联系系统管理员。</p>
+  </section>
+</main>
+${footer()}`
+
+  const script = `(function () {
+  'use strict'
+  var next = ${scriptJson(next)}
+  var statusUrl = '/_dsh/status?next=' + encodeURIComponent(next)
+  var title = document.getElementById('stateTitle')
+  var lead = document.getElementById('stateLead')
+  var progress = document.getElementById('progress')
+  var actions = document.getElementById('actions')
+  var retryLink = document.getElementById('retryLink')
+  var step2 = document.getElementById('step2')
+  var step3 = document.getElementById('step3')
+  var stopped = false
+
+  function fail(message) {
+    if (stopped) return
+    stopped = true
+    title.textContent = '工作环境启动失败'
+    lead.textContent = message || '实例未能按时就绪，请稍后重试或联系系统管理员。'
+    progress.hidden = true
+    step2.className = 'step'
+    step3.className = 'step'
+    actions.hidden = false
+    retryLink.href = '/_dsh/launch?next=' + encodeURIComponent(next)
+  }
+
+  function poll() {
+    if (stopped) return
+    fetch(statusUrl, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(function (response) { return response.json() })
+      .then(function (data) {
+        if (data.state === 'expired') {
+          window.location.replace('/login')
+          return
+        }
+        if (data.state === 'ready') {
+          stopped = true
+          step2.className = 'step done'
+          step2.querySelector('.dot').textContent = '✓'
+          step3.className = 'step current'
+          title.textContent = '环境已就绪，正在进入'
+          window.location.replace(next)
+          return
+        }
+        if (data.state === 'failed') { fail(data.message); return }
+        window.setTimeout(poll, data.retryAfterMs || 1500)
+      })
+      .catch(function () { window.setTimeout(poll, 2500) })
+  }
+
+  window.setTimeout(poll, 500)
+})()`
+
+  return document({ title: `正在准备工作环境 · ${config.brandPlatform}`, css: CARD_CSS, body, script })
+}
+
+const ERROR_TITLES = {
+  expired: '登录状态已失效',
+  denied: '无权访问该页面',
+  server: '服务暂时不可用',
+  notfound: '页面不存在',
+}
+
+export function renderError({ code = 'SYS-500', type = 'server', message = '' }) {
+  const title = ERROR_TITLES[type] ?? ERROR_TITLES.server
+  const defaultMessage = type === 'expired'
+    ? '登录状态已过期或已在其他终端退出，请重新登录。'
+    : type === 'denied'
+      ? '当前账号无权访问该用户空间，或访问地址不正确。'
+      : type === 'notfound'
+        ? '访问的地址不存在，请从平台首页重新进入。'
+        : '服务暂时不可用，请稍后重试；若持续出现，请联系系统管理员。'
+  const body = `<div class="top-rule" aria-hidden="true"></div>
+${headerBar()}
+<main>
+  <section class="card" role="alert">
+    <svg class="state-icon" viewBox="0 0 56 56" aria-hidden="true">
+      <circle cx="28" cy="28" r="24" fill="none" stroke="#E7C9CE" stroke-width="3"></circle>
+      <path d="M28 16v16" stroke="#A61B29" stroke-width="3.4" stroke-linecap="round"></path>
+      <circle cx="28" cy="39" r="2.2" fill="#A61B29"></circle>
+    </svg>
+    <h1>${escapeHtml(title)}</h1>
+    <p class="lead">${escapeHtml(message || defaultMessage)}</p>
+    <div class="code-badge">${escapeHtml(code)}</div>
+    <div class="actions">
+      <a class="btn btn-primary" href="/">返回平台首页</a>
+      <a class="btn btn-ghost" href="/login">重新登录</a>
+    </div>
+  </section>
+</main>
+${footer()}`
+  return document({ title: `${title} · ${config.brandPlatform}`, css: CARD_CSS, body })
+}
+
+export function renderPassword({ csrf, display = '', error = '' }) {
+  const body = `<div class="top-rule" aria-hidden="true"></div>
+${headerBar()}
+<main>
+  <section class="card wide" role="main">
+    <h1>修改登录口令</h1>
+    <p class="lead">首次登录或口令重置后需要修改口令，修改完成后自动进入工作台。</p>
+    <form method="post" action="/_dsh/password" autocomplete="off" style="margin-top:26px">
+      <input type="hidden" name="csrf_token" value="${escapeHtml(csrf)}" />
+      <label class="field" for="current_password">
+        <span class="label">当前口令</span>
+        <input id="current_password" name="current_password" type="password" autocomplete="current-password" maxlength="128" required />
+      </label>
+      <label class="field" for="new_password">
+        <span class="label">新口令</span>
+        <input id="new_password" name="new_password" type="password" autocomplete="new-password" maxlength="128" required />
+      </label>
+      <label class="field" for="confirm_password">
+        <span class="label">确认新口令</span>
+        <input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" maxlength="128" required />
+      </label>
+      <p class="form-hint">至少 10 位，需包含大写字母、小写字母、数字、符号中的至少三类；不能包含用户名或常见弱口令。</p>
+      <div class="form-msg" role="alert" aria-live="polite">${escapeHtml(error)}</div>
+      <button class="btn btn-primary" type="submit" style="width:100%;letter-spacing:5px">确认修改</button>
+    </form>
+    <p class="meta">当前用户：<code>${escapeHtml(display)}</code></p>
+  </section>
+</main>
+${footer()}`
+  return document({ title: `修改口令 · ${config.brandPlatform}`, css: CARD_CSS, body })
+}
+
+export function renderLogout({ csrf, name = '', display = '' }) {
+  const body = `<div class="top-rule" aria-hidden="true"></div>
+${headerBar()}
+<main>
+  <section class="card wide" role="main">
+    <h1>退出登录</h1>
+    <p class="lead">当前账号：${escapeHtml(display || name)}。退出后需要重新输入账号、口令和验证码。</p>
+    <form method="post" action="/logout" style="margin-top:26px">
+      <input type="hidden" name="csrf_token" value="${escapeHtml(csrf)}" />
+      <div class="actions" style="margin-top:0;justify-content:flex-start">
+        <button class="btn btn-primary" type="submit">确认退出</button>
+        <a class="btn btn-ghost" href="/u/${encodeURIComponent(name)}/">返回工作台</a>
+      </div>
+    </form>
+    <p class="meta">直接关闭浏览器不会立即注销会话；在公用终端上请务必点击“确认退出”。</p>
+  </section>
+</main>
+${footer()}`
+  return document({ title: `退出登录 · ${config.brandPlatform}`, css: CARD_CSS, body })
+}
+
+export default { renderLogin, renderStarting, renderError, renderPassword, renderLogout, escapeHtml }
