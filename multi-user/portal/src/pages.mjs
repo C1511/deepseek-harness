@@ -1,4 +1,4 @@
-/** 政务风页面模板：登录、启动中、错误、修改口令。所有资源内联，无外网依赖。 */
+/** 政务风页面模板：登录、启动中、错误、修改口令。样式与脚本内联，素材由门户同源提供，无外网依赖。 */
 import { config } from './config.mjs'
 
 export function escapeHtml(value) {
@@ -122,9 +122,51 @@ button:focus-visible, a:focus-visible, input:focus-visible, img:focus-visible {
 `
 
 const LOGIN_CSS = `
-.page { width: 100%; max-width: 1120px; margin: 0 auto; padding: 42px 24px 26px; flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; }
-.frame { display: grid; grid-template-columns: 460px minmax(0, 1fr); min-height: 620px; background: var(--panel); border: 1px solid #DCE3EC; border-radius: 8px; overflow: hidden; box-shadow: 0 18px 48px rgba(12, 40, 74, 0.10); }
-.visual { position: relative; overflow: hidden; background: var(--gov-blue); color: #fff; padding: 52px 44px 34px; display: flex; flex-direction: column; }
+/* ---------- 背景视频 ---------- */
+/* 视频画面较亮、颜色较鲜艳：只取它的明暗，色相统一为政务深蓝，再整体压暗。
+   调整存在感改 --video-opacity（越大越明显）；想保留原色，把 mix-blend-mode 改成 normal，
+   并在 filter 里加 saturate(0.6)。 */
+body { background: #061F3D; }
+.bg {
+  --video-opacity: 0.55;
+  --video-brightness: 0.72;
+  --video-contrast: 1.04;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(135deg, #061F3D 0%, #0A3565 55%, #0F4A8A 100%);
+}
+.bg-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  mix-blend-mode: luminosity;
+  filter: brightness(var(--video-brightness)) contrast(var(--video-contrast));
+  opacity: 0;
+  transition: opacity 1.6s ease-out;
+}
+.bg-video.is-playing { opacity: var(--video-opacity); }
+/* 压暗层：四周和底部加深，页脚文字保持可读 */
+.bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 90% at 50% 40%, rgba(4, 20, 40, 0) 45%, rgba(4, 20, 40, 0.42) 100%),
+    linear-gradient(180deg, rgba(6, 31, 61, 0.30) 0%, rgba(6, 31, 61, 0.16) 42%, rgba(4, 20, 40, 0.74) 100%);
+}
+.gov-footer { width: 1072px; max-width: 100%; color: rgba(255, 255, 255, 0.72); }
+.gov-footer .sep { background: rgba(255, 255, 255, 0.24); }
+.gov-footer .muted { color: rgba(255, 255, 255, 0.56); }
+/* 宽屏下让登录框与页脚这一组内容的中心位于视口左侧 1/3；空间不足时保留安全边距。 */
+.page { width: 100%; max-width: none; margin: 0; padding: 42px 24px 26px max(24px, calc(33.333vw - 536px)); flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+/* 两侧均轻微透出视频背景，不使用整体 opacity，避免文字与控件一并变淡。 */
+.frame { width: 1072px; max-width: 100%; display: grid; grid-template-columns: 460px minmax(0, 1fr); min-height: 620px; background: transparent; border: 1px solid rgba(220, 227, 236, 0.55); border-radius: 8px; overflow: hidden; box-shadow: 0 30px 80px rgba(2, 14, 28, 0.45); }
+.visual { position: relative; overflow: hidden; background: linear-gradient(165deg, rgba(8, 46, 87, 0.86) 0%, rgba(11, 59, 111, 0.90) 100%); color: #fff; padding: 52px 44px 34px; display: flex; flex-direction: column; }
 .visual::before, .visual::after { content: ""; position: absolute; border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 50%; pointer-events: none; }
 .visual::before { width: 420px; height: 420px; right: -190px; bottom: -180px; }
 .visual::after { width: 300px; height: 300px; right: -130px; bottom: -120px; }
@@ -141,7 +183,7 @@ const LOGIN_CSS = `
 .points li { position: relative; padding-left: 16px; margin-bottom: 12px; font-size: 13px; line-height: 1.7; color: rgba(255, 255, 255, 0.76); }
 .points li::before { content: ""; position: absolute; left: 0; top: 9px; width: 5px; height: 5px; background: var(--gold); }
 .visual-foot { position: relative; z-index: 1; margin-top: auto; padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, 0.12); font-size: 11px; line-height: 1.8; color: rgba(255, 255, 255, 0.52); letter-spacing: 0.5px; }
-.login { padding: 56px 64px 44px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.login { padding: 56px 64px 44px; display: flex; flex-direction: column; justify-content: center; min-width: 0; background: rgba(255, 255, 255, 0.80); }
 .login-head h2 { margin: 0; font-size: 23px; font-weight: 600; letter-spacing: 1px; color: #16243A; }
 .login-head p { margin: 9px 0 0; font-size: 13px; color: var(--muted); }
 .net-tag { display: inline-flex; align-items: center; gap: 6px; margin-left: 2px; padding: 2px 8px; border: 1px solid #C9D6E6; border-radius: 2px; font-size: 11px; color: var(--gov-blue); background: #F5F8FC; letter-spacing: 0.5px; vertical-align: 2px; }
@@ -193,6 +235,9 @@ input[type="text"]:focus, input[type="password"]:focus { border-color: var(--gov
   #captchaImg { width: 96px; height: 42px; }
   .refresh { grid-column: 1 / -1; text-align: right; }
   .options { flex-direction: column; align-items: flex-start; gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bg-video { display: none; }
 }
 `
 
@@ -292,8 +337,12 @@ function headerBar() {
 </header>`
 }
 
-export function renderLogin({ csrf, username = '', error = '' }) {
-  const body = `<div class="top-rule" aria-hidden="true"></div>
+/** 登录页。background 为背景视频地址，为空时不加载视频，页面使用静态深蓝背景。 */
+export function renderLogin({ csrf, username = '', error = '', background = '' }) {
+  const body = `<div class="bg" aria-hidden="true">
+  <video class="bg-video" id="bgVideo" muted loop playsinline preload="auto" tabindex="-1"${background ? ` data-src="${escapeHtml(background)}"` : ''}></video>
+</div>
+<div class="top-rule" aria-hidden="true"></div>
 <div class="page">
   <main class="frame">
     <section class="visual" aria-label="平台信息">
@@ -409,6 +458,21 @@ export function renderLogin({ csrf, username = '', error = '' }) {
       remember.checked = true
     }
   } catch (e) { /* 本地存储不可用时忽略 */ }
+
+  var bgVideo = document.getElementById('bgVideo')
+
+  // 系统开启“减少动态效果”或浏览器开启省流量时不加载视频，保留静态深蓝背景
+  function startBackground() {
+    if (!bgVideo || !bgVideo.dataset.src) return
+    var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    var connection = navigator.connection
+    if (reduceMotion || (connection && connection.saveData)) return
+    bgVideo.addEventListener('playing', function () { bgVideo.classList.add('is-playing') }, { once: true })
+    bgVideo.src = bgVideo.dataset.src
+    var pending = bgVideo.play()
+    if (pending && pending.catch) pending.catch(function () { /* 自动播放被浏览器策略拦截时保留静态背景 */ })
+  }
+  startBackground()
 
   togglePassword.addEventListener('click', function () {
     var showing = password.type === 'text'

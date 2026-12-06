@@ -1,6 +1,6 @@
 /**
  * 门户 HTTP 服务：
- *  - 浏览器侧：登录、会话、验证码、启动页、launch、错误页
+ *  - 浏览器侧：登录、会话、验证码、启动页、launch、错误页，以及 /assets/ 下的页面素材
  *  - nginx 侧：/_dsh/auth 鉴权子请求、/_dsh/health
  *  - 管理侧：127.0.0.1:3101 上的 /_admin/*（Bearer 令牌，供 userctl 调用）
  */
@@ -17,6 +17,7 @@ import { renderLogin, renderStarting, renderError, renderPassword, renderLogout 
 import { Scheduler } from './scheduler.mjs'
 import { createDriver } from './drivers/index.mjs'
 import { ensureProfileTemplate } from './profile.mjs'
+import { handleAsset, assetUrl } from './assets.mjs'
 
 const HTML = 'text/html; charset=utf-8'
 const USER_NAME = /^[a-z0-9][a-z0-9_-]{2,31}$/
@@ -201,10 +202,11 @@ export async function createPortal() {
     return typeof formToken === 'string' && formToken.length > 0 && auth.safeEqual(formToken, expected)
   }
 
-  function failLogin(res, { csrf, username, message, clearCaptcha = false }) {
+  async function failLogin(res, { csrf, username, message, clearCaptcha = false }) {
     const cookies = []
     if (clearCaptcha) cookies.push(serializeCookie(config.captchaCookie, '', { maxAge: 0 }))
-    sendHtml(res, 200, renderLogin({ csrf, username, error: message }), cookies.length ? { 'Set-Cookie': cookies } : {})
+    const background = await assetUrl('login_bg.mp4')
+    sendHtml(res, 200, renderLogin({ csrf, username, error: message, background }), cookies.length ? { 'Set-Cookie': cookies } : {})
   }
 
   async function handleLoginPost(req, res) {
@@ -397,7 +399,8 @@ export async function createPortal() {
           )
         }
         const csrf = auth.randomToken()
-        return sendHtml(res, 200, renderLogin({ csrf }), {
+        const background = await assetUrl('login_bg.mp4')
+        return sendHtml(res, 200, renderLogin({ csrf, background }), {
           'Set-Cookie': serializeCookie(config.csrfCookie, csrf, { maxAge: config.sessionAbsoluteMs, httpOnly: false }),
         })
       }
@@ -485,6 +488,9 @@ export async function createPortal() {
           : `/_dsh/launch?next=${encodeURIComponent(`/u/${session.user.name}/`)}`,
       )
     }
+
+    // 未登记的素材落到下面的 404 页面
+    if (path.startsWith('/assets/') && await handleAsset(req, res, url, baseHeaders)) return
 
     return sendHtml(res, 404, renderError({ code: 'SYS-404', type: 'notfound' }))
   }

@@ -441,6 +441,7 @@ Nginx 是同一 compose 文件里的 `nginx` 服务，容器名 `dsh-nginx`：
 | PWA 名称/图标 | `apps/web/vite.config.ts` 中新增 gov 分支，替换图标 |
 | 首页动画 | 去掉点击鲸鱼动画；首页标语改为正式文案 |
 | 登录页/启动页/错误页 | 使用 `design/` 下的静态稿，由 portal 渲染 |
+| 登录页背景 | `portal/assets/login_bg.mp4` 循环播放作全页背景，经 `/assets/` 同源下发；画面压成深蓝基调，静态稿 `design/login-preview.html` 同步 |
 | 账号/充值入口 | 关闭（见 9.3） |
 
 实现路径（建议）：
@@ -459,6 +460,7 @@ nginx 以容器 `dsh-nginx` 运行。本节路径均为容器内路径，对应�
 ### 11.1 路由
 
 - `/`、`/login`、`/logout`、`/captcha.svg`、`/_dsh/*` → `127.0.0.1:3100`
+- `/assets/*` → `127.0.0.1:3100`（门户素材，目前只有登录页背景视频；缓存策略由门户按内容版本下发）
 - `/u/<user>/*` → `127.0.0.1:(31100+槽位)`，**剥掉前缀**
 - 未定义的用户 → 404
 
@@ -766,7 +768,7 @@ multi-user/
       scheduler/          # 槽位、Docker、状态机、token
       store/              # JSON 读写 + 原子写 + 审计
       audit/
-    static/               # 政务风 CSS、图标占位
+    assets/               # 页面素材：登录页背景视频 login_bg.mp4、profile 模板
     test/
   nginx/
     README.md             # Nginx 容器部署与运维流程（操作入口）

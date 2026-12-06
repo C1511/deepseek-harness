@@ -60,6 +60,7 @@ docker exec dsh-nginx nginx -T | grep -oE 'location = /u/[a-z0-9_-]+ \{' | wc -l
 
 1. 浏览器打开 `https://<域名>/`
    - 使用自签证书时，浏览器会提示“不受信任”，测试阶段选择继续访问
+   - 登录页背景是循环播放的深蓝基调视频；视频不可用时显示静态深蓝背景，不影响登录
 2. 输入用户名 `testuser`、初始口令、验证码
 3. 首次登录会强制修改口令，规则：
    - 至少 10 位
@@ -371,6 +372,7 @@ node test/docker-e2e.mjs
 |---|---|
 | 登录页打不开 / 502 | `docker ps --filter name=dsh-`、`docker logs dsh-portal`、`docker exec dsh-nginx nginx -t`、`docker logs --tail 100 dsh-nginx` |
 | 验证码不显示 | 浏览器访问 `https://<域名>/captcha.svg`；检查 Nginx 是否把 `/captcha.svg` 转发到 3100 |
+| 登录页只有静态深蓝背景 | `curl -k -s -o /dev/null -w '%{http_code}\n' https://<域名>/assets/login_bg.mp4` 应返回 `200`。`404` 说明门户镜像未重建或 Nginx 配置未更新；`502` 查看 `docker logs dsh-portal` |
 | 登录提示用户名或密码错误 | 重置口令：`userctl passwd testuser` |
 | 启动页长时间不结束 | `docker logs dsh-u-<槽位>`；常见原因是镜像不存在、密钥缺失、端口占用 |
 | 启动页提示失败 | 页面上的“重新尝试”会重新调度；仍失败则看实例日志 |
@@ -395,6 +397,7 @@ docker logs -f dsh-nginx        # Nginx 访问日志与错误日志
 - [ ] `docker exec dsh-nginx nginx -t` 输出 `test is successful`
 - [ ] `http://<域名>/` 跳转到 HTTPS
 - [ ] `/_dsh/health` 返回 `ok: true`
+- [ ] 登录页背景视频循环播放，表单文字清晰可读
 - [ ] `testuser` 能登录，首次登录强制改密
 - [ ] 改密后能进入 `/u/testuser/`
 - [ ] 工作台能正常调用内网模型
