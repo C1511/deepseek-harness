@@ -39,7 +39,7 @@ const COLLAPSE_SETTLE_MS = 150
 
 /** Government distribution hides the fish/whale fallbacks before brand slots mount. */
 const isGovProfile = process.env.DSH_CLIENT_BUILD_PROFILE === 'gov'
-const govBrandName = process.env.DSH_CLIENT_TITLE ?? '智能体平台'
+const govBrandName = process.env.DSH_CLIENT_TITLE ?? '警务智能体平台'
 
 /** Neutral platform mark used while the government brand slot is still mounting. */
 function GovFallbackMark({ size }: { size: number }) {

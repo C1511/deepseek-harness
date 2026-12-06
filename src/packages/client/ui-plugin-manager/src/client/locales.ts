@@ -1,5 +1,5 @@
 /** Plugin management interface copy. */
-const clientTitle = process.env.DSH_CLIENT_TITLE ?? '智能体平台'
+const clientTitle = process.env.DSH_CLIENT_TITLE ?? '警务智能体平台'
 
 /** Git template a field still holding it reports as needing the actual address; no guide entry shows it. */
 export const INSTALL_GIT_EXAMPLE = 'https://github.com/author/dsh-plugin'
@@ -687,7 +687,7 @@ export const ja = {
   'installPathTemplateHint': 'ローカルプラグインディレクトリの実際のパスに置き換えてください。',
   'installGuideFill': '例を使用',
   'installGuideFillAria': '例{example}を使用',
-  'installGuideSafety': '信頼できるプラグインのみをインストールしてください。プラグインはあなたの権限で動作し、智能体平台を破壊したりデータを漏洩させたりする可能性があります。',
+  'installGuideSafety': '信頼できるプラグインのみをインストールしてください。プラグインはあなたの権限で動作し、警务智能体平台を破壊したりデータを漏洩させたりする可能性があります。',
   'installUpgradeNotice': 'オンデマンドの公式プラグインは、バージョンがDSHと異なる場合に更新を提供します。その他のプラグインを更新するには、アンインストールして再インストールしてください。',
   'registryToggle': 'レジストリ',
   'registryLegend': 'プラグインのダウンロード元のnpmレジストリ',
@@ -982,7 +982,7 @@ export const es = {
   installPathTemplateHint: 'Reemplace esto con la ruta real a su directorio de complementos local.',
   installGuideFill: 'ejemplo de uso',
   installGuideFillAria: 'Utilice el ejemplo {example}',
-  installGuideSafety: 'Instale sólo complementos en los que confíe: se ejecutan con sus permisos y pueden dañar 智能体平台 o filtrar sus datos.',
+  installGuideSafety: 'Instale sólo complementos en los que confíe: se ejecutan con sus permisos y pueden dañar 警务智能体平台 o filtrar sus datos.',
   installUpgradeNotice: 'Los complementos oficiales bajo demanda ofrecen actualización cuando su versión difiere de DSH. Para actualizar otros complementos, desinstálelos y vuelva a instalarlos.',
   registryToggle: 'Registro',
   registryLegend: 'El registro npm desde el que se descarga el complemento',
@@ -1279,7 +1279,7 @@ export const fr = {
   installPathTemplateHint: 'Remplacez-le par le chemin réel vers votre répertoire de plugin local.',
   installGuideFill: "Utiliser l'exemple",
   installGuideFillAria: "Utilisez l'exemple {example}",
-  installGuideSafety: "Installez uniquement les plugins en qui vous avez confiance : ils s'exécutent avec vos autorisations et peuvent endommager 智能体平台 ou divulguer vos données.",
+  installGuideSafety: "Installez uniquement les plugins en qui vous avez confiance : ils s'exécutent avec vos autorisations et peuvent endommager 警务智能体平台 ou divulguer vos données.",
   installUpgradeNotice: "Les plugins officiels à la demande proposent la mise à jour lorsque leur version diffère de DSH. Pour mettre à jour d'autres plugins, désinstallez-les et réinstallez-les.",
   registryToggle: 'Registre',
   registryLegend: 'Le registre npm à partir duquel le plugin est téléchargé',
@@ -1576,7 +1576,7 @@ export const de = {
   installPathTemplateHint: 'Ersetzen Sie dies durch den tatsächlichen Pfad zu Ihrem lokalen Plugin-Verzeichnis.',
   installGuideFill: 'Beispiel verwenden',
   installGuideFillAria: 'Verwenden Sie das Beispiel {example}',
-  installGuideSafety: 'Installieren Sie nur Plugins, denen Sie vertrauen: Sie werden mit Ihren Berechtigungen ausgeführt und können 智能体平台 beschädigen oder Ihre Daten preisgeben.',
+  installGuideSafety: 'Installieren Sie nur Plugins, denen Sie vertrauen: Sie werden mit Ihren Berechtigungen ausgeführt und können 警务智能体平台 beschädigen oder Ihre Daten preisgeben.',
   installUpgradeNotice: 'Offizielle On-Demand-Plugins bieten Updates an, wenn ihre Version von DSH abweicht. Um andere Plugins zu aktualisieren, deinstallieren Sie sie und installieren Sie sie erneut.',
   registryToggle: 'Registrierung',
   registryLegend: 'Die NPM-Registrierung, aus der das Plugin heruntergeladen wird',
@@ -1873,7 +1873,7 @@ export const ru = {
   installPathTemplateHint: 'Замените это фактическим путем к вашему локальному каталогу плагина.',
   installGuideFill: 'Используйте пример',
   installGuideFillAria: 'Используйте пример {example}',
-  installGuideSafety: 'Устанавливайте только те плагины, которым вы доверяете: они запускаются с вашими разрешениями и могут повредить 智能体平台 или привести к утечке ваших данных.',
+  installGuideSafety: 'Устанавливайте только те плагины, которым вы доверяете: они запускаются с вашими разрешениями и могут повредить 警务智能体平台 или привести к утечке ваших данных.',
   installUpgradeNotice: 'Официальные плагины по требованию предлагают обновление, если их версия отличается от DSH. Чтобы обновить другие плагины, удалите и переустановите их.',
   registryToggle: 'Реестр',
   registryLegend: 'Реестр npm, из которого загружается плагин.',
@@ -2170,7 +2170,7 @@ export const pt = {
   installPathTemplateHint: 'Substitua isso pelo caminho real para o diretório local do plugin.',
   installGuideFill: 'Exemplo de uso',
   installGuideFillAria: 'Use o exemplo {example}',
-  installGuideSafety: 'Instale apenas plug-ins em que você confia: eles são executados com suas permissões e podem danificar 智能体平台 ou vazar seus dados.',
+  installGuideSafety: 'Instale apenas plug-ins em que você confia: eles são executados com suas permissões e podem danificar 警务智能体平台 ou vazar seus dados.',
   installUpgradeNotice: 'Plug-ins oficiais sob demanda oferecem atualização quando sua versão é diferente de DSH. Para atualizar outros plug-ins, desinstale-os e reinstale-os.',
   registryToggle: 'Registro',
   registryLegend: 'O registro npm do qual o plugin é baixado',

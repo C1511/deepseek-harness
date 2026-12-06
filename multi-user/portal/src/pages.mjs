@@ -277,6 +277,10 @@ h1 { margin: 0; font-size: 21px; font-weight: 600; letter-spacing: 1px; color: #
 .form-msg { min-height: 21px; margin: 0 0 10px; font-size: 12.5px; color: var(--err); }
 .form-msg.ok { color: var(--ok); }
 .form-msg:empty { visibility: hidden; }
+table.rows { width: 100%; border-collapse: collapse; margin-top: 10px; }
+table.rows th, table.rows td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: top; }
+table.rows th { color: var(--muted); font-weight: 600; }
+.tiny { height: 30px; min-width: auto; padding: 0 12px; font-size: 12px; }
 @media (max-width: 720px) {
   main { padding: 24px 18px; }
   .card { padding: 32px 24px 28px; }
@@ -289,7 +293,7 @@ h1 { margin: 0; font-size: 21px; font-weight: 600; letter-spacing: 1px; color: #
 }
 `
 
-function document({ title, css, body, script = '' }) {
+function document({ title, css, body, script = '', extraHead = '' }) {
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -300,6 +304,7 @@ function document({ title, css, body, script = '' }) {
 <title>${escapeHtml(title)}</title>
 <link rel="icon" href="${FAVICON}" />
 <style>${BASE_CSS}${css}</style>
+${extraHead}
 </head>
 <body>
 ${body}
@@ -408,6 +413,7 @@ export function renderLogin({ csrf, username = '', error = '', background = '' }
             <span>记住用户名</span>
           </label>
           <a class="link" id="forgotPassword" href="#" role="button">忘记密码？</a>
+          <a class="link" href="/_dsh/publish">申请发布个人技能</a>
         </div>
 
         <div class="msg" id="message" role="alert" aria-live="polite">${escapeHtml(error)}</div>
@@ -609,6 +615,183 @@ const ERROR_TITLES = {
   notfound: '页面不存在',
 }
 
+const ADMIN_CSS = `
+.admin-page { width: 100%; max-width: 1240px; margin: 0 auto; padding: 22px 24px 32px; flex: 1 0 auto; }
+.admin-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.admin-head h1 { margin: 0; font-size: 20px; color: #17253A; }
+.admin-links { display: flex; align-items: center; gap: 10px; }
+.tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+.tab { height: 34px; padding: 0 16px; border: 1px solid #C9D6E6; background: #fff; color: var(--gov-blue); border-radius: var(--radius); cursor: pointer; }
+.tab[aria-selected="true"] { background: var(--gov-blue); border-color: var(--gov-blue); color: #fff; }
+.panel { display: none; }
+.panel.active { display: block; }
+.section { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 16px; margin-bottom: 16px; }
+.section h2 { margin: 0 0 12px; font-size: 15px; color: #17253A; }
+table.rows { width: 100%; border-collapse: collapse; }
+table.rows th, table.rows td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: top; }
+table.rows th { color: var(--muted); font-weight: 600; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.field2 { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.field2 label { font-size: 12px; color: var(--text-2); }
+.field2 input, .field2 select, .field2 textarea { width: 100%; border: 1px solid #C9D6E6; border-radius: var(--radius); padding: 8px 10px; font: inherit; background: var(--field); color: var(--text); }
+.field2 textarea { min-height: 92px; resize: vertical; }
+.hint { color: var(--muted-2); font-size: 12px; margin: 4px 0 0; }
+.item { border: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-bottom: 12px; background: #FCFDFF; }
+.item-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.tools { display: flex; flex-wrap: wrap; gap: 10px 16px; font-size: 13px; }
+.tools label { display: inline-flex; align-items: center; gap: 6px; }
+.msg { margin: 10px 0; font-size: 13px; min-height: 20px; }
+.msg.ok { color: var(--ok); }
+.msg.err { color: var(--err); }
+.tiny { height: 30px; min-width: auto; padding: 0 12px; font-size: 12px; }
+`
+
+export function renderAdmin({ csrf, user, state }) {
+  const data = { ...state, csrf }
+  const body = `<div class="top-rule" aria-hidden="true"></div>
+${headerBar()}
+<main class="admin-page">
+  <div class="admin-head">
+    <div>
+      <h1>平台资源管理</h1>
+      <p class="hint">发布后所有账号的 DSH profile 自动更新；技能通过只读共享目录即时可见。</p>
+    </div>
+    <div class="admin-links">
+      <span class="hint">${escapeHtml(user.display || user.name)}</span>
+      <a class="btn btn-ghost tiny" href="/_dsh/launch?next=${encodeURIComponent(`/u/${user.name}/`)}">进入我的工作台</a>
+      <a class="btn btn-ghost tiny" href="/logout">退出登录</a>
+    </div>
+  </div>
+  <div class="tabs" role="tablist">
+    <button class="tab" type="button" role="tab" aria-selected="true" data-tab="skills">技能</button>
+    <button class="tab" type="button" role="tab" aria-selected="false" data-tab="mcp">MCP</button>
+    <button class="tab" type="button" role="tab" aria-selected="false" data-tab="agents">智能体</button>
+    <button class="tab" type="button" role="tab" aria-selected="false" data-tab="pending">发布申请</button>
+    <button class="tab" type="button" role="tab" aria-selected="false" data-tab="history">发布历史</button>
+  </div>
+  <div class="msg" id="msg" role="status" aria-live="polite"></div>
+
+  <section class="panel active" id="panel-skills">
+    <div class="section">
+      <h2>已发布的平台技能</h2>
+      <table class="rows">
+        <thead><tr><th>名称</th><th>说明</th><th>文件数</th><th>更新时间</th><th></th></tr></thead>
+        <tbody id="skillRows"></tbody>
+      </table>
+      <p class="hint">技能目录需包含 SKILL.md；发布后写入共享目录，所有账号的会话技能目录刷新可见。</p>
+    </div>
+    <div class="section">
+      <h2>发布技能</h2>
+      <div class="grid">
+        <div class="field2"><label>技能名称</label><input id="skillName" placeholder="police-suspect-search" /></div>
+        <div class="field2"><label>选择技能目录</label><input id="skillFiles" type="file" webkitdirectory multiple /></div>
+      </div>
+      <div class="field2"><label>或直接粘贴 SKILL.md</label><textarea id="skillText" placeholder="---&#10;name: police-suspect-search&#10;description: ...&#10;---"></textarea></div>
+      <button class="btn btn-primary tiny" id="saveSkill" type="button">发布技能</button>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-mcp">
+    <div class="section">
+      <h2>平台 MCP 服务器</h2>
+      <div id="mcpList"></div>
+      <div class="item-head">
+        <button class="btn btn-ghost tiny" id="addMcp" type="button">添加 MCP</button>
+        <button class="btn btn-primary tiny" id="saveMcp" type="button">保存并发布</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-agents">
+    <div class="section">
+      <h2>平台智能体预设</h2>
+      <div id="agentList"></div>
+      <div class="item-head">
+        <button class="btn btn-ghost tiny" id="addAgent" type="button">添加智能体</button>
+        <button class="btn btn-primary tiny" id="saveAgents" type="button">保存并发布</button>
+      </div>
+      <p class="hint">智能体以 DSH agent preset 发布（最多 8 个，使用镜像内置槽位），新建会话时可在预设选择器中选择；普通用户仍可创建个人智能体。</p>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-pending">
+    <div class="section">
+      <h2>个人技能发布申请</h2>
+      <div id="pendingList"></div>
+      <p class="hint">用户在工作区或个人的 skills 目录创建技能后，可在门户“申请发布个人技能”提交；通过后写入平台共享技能。</p>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-history">
+    <div class="section">
+      <h2>发布历史</h2>
+      <div id="historyList"></div>
+      <div class="item-head">
+        <span class="hint">保留最近 10 次发布；回滚会把技能、MCP 与智能体恢复到该次发布后的状态。</span>
+        <button class="btn btn-ghost tiny" id="reloadHistory" type="button">刷新</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="application/json" id="adminState">${scriptJson(data)}</script>
+</main>
+${footer()}`
+  return document({ title: `平台资源管理 · ${config.brandPlatform}`, css: ADMIN_CSS, body, script: '', extraHead: '<script src="/_dsh/admin.js" defer></script>' })
+}
+
+export function renderPublish({ csrf, user, skills = [], requests = [], ok = false, error = '' }) {
+  const sourceLabel = { workspace: '工作区', home: '个人目录' }
+  const statusLabel = { pending: '待审核', approved: '已通过', rejected: '已拒绝' }
+  const rows = skills.length === 0
+    ? '<tr><td colspan="4" class="meta">还没有个人技能。可在会话里创建技能，或放到个人技能目录后再回来。</td></tr>'
+    : skills.map((skill) => `<tr>
+      <td><code>${escapeHtml(skill.name)}</code></td>
+      <td>${escapeHtml(skill.description || '')}</td>
+      <td>${escapeHtml(sourceLabel[skill.source] || skill.source)}</td>
+      <td><form method="post" action="/_dsh/publish/request">
+        <input type="hidden" name="csrf_token" value="${escapeHtml(csrf)}" />
+        <input type="hidden" name="source" value="${escapeHtml(skill.source)}" />
+        <input type="hidden" name="name" value="${escapeHtml(skill.name)}" />
+        <button class="btn btn-ghost tiny" type="submit">申请发布</button>
+      </form></td>
+    </tr>`).join('')
+  const requestRows = requests.length === 0
+    ? '<tr><td colspan="3" class="meta">暂无申请记录。</td></tr>'
+    : requests.map((request) => `<tr>
+      <td><code>${escapeHtml(request.name)}</code></td>
+      <td>${escapeHtml(sourceLabel[request.source] || request.source)}</td>
+      <td>${escapeHtml(statusLabel[request.status] || request.status)}${request.note ? ` · ${escapeHtml(request.note)}` : ''}</td>
+    </tr>`).join('')
+  const notice = ok ? '<p class="form-msg ok">申请已提交，等待管理员审核。</p>'
+    : error ? `<p class="form-msg">${escapeHtml(error)}</p>` : ''
+  const body = `<div class="top-rule" aria-hidden="true"></div>
+${headerBar()}
+<main>
+  <section class="card wide" role="main" style="max-width:960px">
+    <h1>申请发布个人技能</h1>
+    <p class="lead">管理员审核通过后，该技能会成为平台共享技能，对所有账号可见。个人技能仍保留在您自己的空间。</p>
+    ${notice}
+    <h2 style="margin-top:24px;font-size:15px">我的个人技能</h2>
+    <table class="rows">
+      <thead><tr><th>名称</th><th>说明</th><th>来源</th><th></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <h2 style="margin-top:24px;font-size:15px">我的申请</h2>
+    <table class="rows">
+      <thead><tr><th>名称</th><th>来源</th><th>状态</th></tr></thead>
+      <tbody>${requestRows}</tbody>
+    </table>
+    <div class="actions" style="margin-top:20px;justify-content:flex-start">
+      <a class="btn btn-ghost" href="/_dsh/launch?next=${encodeURIComponent(`/u/${user.name}/`)}">返回工作台</a>
+      <a class="btn btn-ghost" href="/logout">退出登录</a>
+    </div>
+    <p class="meta">普通用户只能提交自己的技能；MCP 与智能体的平台发布由管理员在管理页完成。</p>
+  </section>
+</main>
+${footer()}`
+  return document({ title: `申请发布个人技能 · ${config.brandPlatform}`, css: CARD_CSS, body })
+}
+
 export function renderError({ code = 'SYS-500', type = 'server', message = '' }) {
   const title = ERROR_TITLES[type] ?? ERROR_TITLES.server
   const defaultMessage = type === 'expired'
@@ -693,4 +876,4 @@ ${footer()}`
   return document({ title: `退出登录 · ${config.brandPlatform}`, css: CARD_CSS, body })
 }
 
-export default { renderLogin, renderStarting, renderError, renderPassword, renderLogout, escapeHtml }
+export default { renderLogin, renderStarting, renderError, renderPassword, renderLogout, renderAdmin, renderPublish, escapeHtml }

@@ -703,6 +703,14 @@
   margin-bottom: 8px;
 }
 
+/* Expanded, the panel list is separated from the workspace browser by a rule:
+   the platform sections above and the workspace/Session browser below are two
+   different regions of the column, not one list. */
+.root:not(.collapsed) .panelList {
+  padding-bottom: 10px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
 /* Panel entries use a 3px paint inset, the New Session bar's 12px radius,
    the session rows' hover/selected fill, and the primary ink. */
 .panelRow {

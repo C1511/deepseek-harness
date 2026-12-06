@@ -31,7 +31,7 @@ const 盅友_CLIENT_BUILD_ENVIRONMENT = {
 /** Public client environment used by the 智能体平台 government distribution. */
 const GOV_CLIENT_BUILD_ENVIRONMENT = {
   DSH_CLIENT_BUILD_PROFILE: 'gov',
-  DSH_CLIENT_TITLE: '智能体平台',
+  DSH_CLIENT_TITLE: '警务智能体平台',
 } as const
 
 /** Public variable carrying the source commit embedded in client artifacts. */

@@ -13,7 +13,7 @@ export const en = {
 /** Chinese preference copy. */
 export const zh: Record<keyof typeof en, string> = {
   title: '在使用官方模型 API 时上传 Session Log',
-  description: isGov ? '帮助改进智能体平台' : is盅友 ? '帮助改进盅友产品' : '帮助改进 DeepSeek 模型与产品',
+  description: isGov ? '帮助改进警务智能体平台' : is盅友 ? '帮助改进盅友产品' : '帮助改进 DeepSeek 模型与产品',
   saved: '设置已保存',
   failed: '无法保存设置',
 }

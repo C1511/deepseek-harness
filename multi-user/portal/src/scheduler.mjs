@@ -28,10 +28,11 @@ export function extractToken(logText) {
 }
 
 export class Scheduler {
-  constructor({ config, store, driver }) {
+  constructor({ config, store, driver, platform }) {
     this.config = config
     this.store = store
     this.driver = driver
+    this.platform = platform
     this.states = new Map()
     this.timer = null
     this.closed = false
@@ -325,6 +326,10 @@ export class Scheduler {
       if (await migrateProfileFile(profile)) {
         log.info('已迁移用户 profile', { user: user.name })
       }
+      // 平台共享资源区块：技能 provider、平台 MCP 与智能体预设
+      if (await this.platform.applyToProfile(profile)) {
+        log.info('已写入平台资源区块', { user: user.name })
+      }
       await fsp.chown(profile, this.config.dshUid, this.config.dshGid)
     } catch (err) {
       if (err.code !== 'ENOENT') log.warn('迁移 profile 失败', { user: user.name, error: err.message })
@@ -353,6 +358,8 @@ export class Scheduler {
     const binds = [
       `${dirs.home}:/var/lib/dsh`,
       `${dirs.workspace}:/workspace`,
+      // 平台共享技能目录：只读挂载，普通用户无法写入
+      `${this.platform.sharedSkillsHostPath}:/opt/dsh/shared/skills:ro`,
     ]
     const template = joinPath(this.config.dataRoot, 'platform', 'profile-base.yml')
     try {

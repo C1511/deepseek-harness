@@ -79,7 +79,7 @@ export const zh = {
   'settings.enter.description': '智能体运行时 Enter 键和发送按钮的行为；Cmd/Ctrl+Enter 使用另一行为',
   'settings.enter.queue': '排队发送',
   'settings.enter.steer': '插话发送',
-  'hero.headline': isGov ? '欢迎使用智能体平台' : is盅友 ? '把你的工作交给我，请放心！' : '探索未至之境',
+  'hero.headline': isGov ? '欢迎使用警务智能体平台' : is盅友 ? '把你的工作交给我，请放心！' : '探索未至之境',
   'hero.preview': isGov ? '政务内网' : '预览版',
   'hero.chooseWorkspace': '选择工作区',
   'header.more': '更多操作',

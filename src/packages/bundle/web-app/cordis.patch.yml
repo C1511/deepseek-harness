@@ -283,6 +283,12 @@
     - id: ui-sidebar
       name: '@deepseek-ai/dsh-client-ui-sidebar'
 
+    # Platform sections above the workspace browser: Workbench, MCP center,
+    # Skills center, Agent center, and the police knowledge-base entry. Pages
+    # are read-only except for the knowledge-base prompt launcher.
+    - id: ui-platform-hub
+      name: '@deepseek-ai/dsh-client-ui-platform-hub'
+
     # The right Sidebar: one docking surface per session over ui-dockkit.
     - id: ui-sidebar-right
       name: '@deepseek-ai/dsh-client-ui-sidebar-right'
@@ -508,6 +514,58 @@
 
     - id: ui-trajectory
       name: '@deepseek-ai/dsh-client-ui-trajectory'
+
+    # 平台共享智能体槽位：门户把管理员发布的智能体写成对应用户 profile 的
+    # 覆盖行（disabled: false + config）。未使用的槽位保持 disabled。
+    # 行必须在这里声明，profile 里直接按包名 insert 的条目不参与安装包解析。
+    - id: platform-preset-1
+      name: '@deepseek-ai/dsh-agent-preset'
+      disabled: true
+      config:
+        id: platform-preset-1
+        plugins: []
+    - id: platform-preset-2
+      name: '@deepseek-ai/dsh-agent-preset'
+      disabled: true
+      config:
+        id: platform-preset-2
+        plugins: []
+    - id: platform-preset-3
+      name: '@deepseek-ai/dsh-agent-preset'
+      disabled: true
+      config:
+        id: platform-preset-3
+        plugins: []
+    - id: platform-preset-4
+      name: '@deepseek-ai/dsh-agent-preset'
+      disabled: true
+      config:
+        id: platform-preset-4
+        plugins: []
+    - id: platform-preset-5
+      name: '@deepseek-ai/dsh-agent-preset'
+      disabled: true
+      config:
+        id: platform-preset-5
+        plugins: []
+    - id: platform-preset-6
+      name: '@deepseek-ai/dsh-agent-preset'
+      disabled: true
+      config:
+        id: platform-preset-6
+        plugins: []
+    - id: platform-preset-7
+      name: '@deepseek-ai/dsh-agent-preset'
+      disabled: true
+      config:
+        id: platform-preset-7
+        plugins: []
+    - id: platform-preset-8
+      name: '@deepseek-ai/dsh-agent-preset'
+      disabled: true
+      config:
+        id: platform-preset-8
+        plugins: []
 
 # ── the agent plane moves behind agent presets ─────────────────────────────
 #

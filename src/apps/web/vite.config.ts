@@ -56,8 +56,8 @@ function clientDocumentTitle(): Plugin {
       }
       manifest.source = `${JSON.stringify({
         ...parsed,
-        name: gov ? '智能体平台' : '盅友',
-        short_name: gov ? '智能体平台' : '盅友',
+        name: gov ? '警务智能体平台' : '盅友',
+        short_name: gov ? '警务智能体平台' : '盅友',
         icons: [gov
           ? { src: 'gov-mark.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }
           : { src: '盅友-mark.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' }],

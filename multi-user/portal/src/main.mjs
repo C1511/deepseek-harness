@@ -13,11 +13,11 @@ import log from './log.mjs'
 import { Store } from './store.mjs'
 import * as auth from './auth.mjs'
 import { renderCaptcha } from './captcha.mjs'
-import { renderLogin, renderStarting, renderError, renderPassword, renderLogout } from './pages.mjs'
+import { renderLogin, renderStarting, renderError, renderPassword, renderLogout, renderAdmin, renderPublish } from './pages.mjs'
 import { Scheduler } from './scheduler.mjs'
 import { createDriver } from './drivers/index.mjs'
-import { ensureProfileTemplate } from './profile.mjs'
 import { handleAsset, assetUrl } from './assets.mjs'
+import { PlatformResources } from './platform.mjs'
 
 const HTML = 'text/html; charset=utf-8'
 const USER_NAME = /^[a-z0-9][a-z0-9_-]{2,31}$/
@@ -161,10 +161,15 @@ export async function createPortal() {
   await store.init()
 
   const platformDir = joinPath(config.dataRoot, 'platform')
-  await ensureProfileTemplate(platformDir)
+  const platform = new PlatformResources({ config, listUsers: () => store.listUsers() })
+  await platform.init()
+  // 门户重启时把受管区块同步到存量用户 profile；运行中的容器由 DSH profile HMR 热加载
+  const syncedProfiles = await platform.applyToAll()
+  if (syncedProfiles > 0) log.info('已同步平台资源区块', { profiles: syncedProfiles })
+  const adminClientJs = await fsp.readFile(new URL('./admin-client.js', import.meta.url), 'utf8')
   log.info('平台 profile 模板已就绪', { file: joinPath(platformDir, 'profile-base.yml') })
 
-  const scheduler = new Scheduler({ config, store, driver: createDriver(config) })
+  const scheduler = new Scheduler({ config, store, driver: createDriver(config), platform })
   await scheduler.init()
   const savedImage = store.getSetting('dshImage')
   if (savedImage) scheduler.setImage(savedImage)
@@ -276,6 +281,7 @@ export async function createPortal() {
       serializeCookie(config.csrfCookie, csrfToken, { maxAge: config.sessionAbsoluteMs, httpOnly: false }),
     ]
     if (user.mustChangePassword) return redirect(res, '/_dsh/password', outCookies)
+    if (user.role === 'admin') return redirect(res, '/_dsh/admin', outCookies)
     return redirect(res, `/_dsh/launch?next=${encodeURIComponent(`/u/${user.name}/`)}`, outCookies)
   }
 
@@ -308,6 +314,7 @@ export async function createPortal() {
     store.updateSession(session.sid, { pwdVer: version })
     store.revokeUserSessions(session.user.name, session.sid)
     store.audit({ action: 'password-change', result: 'ok', user: session.user.name, ip: clientIp(req), ua: userAgent(req) })
+    if (session.user.role === 'admin') return redirect(res, '/_dsh/admin')
     return redirect(res, `/_dsh/launch?next=${encodeURIComponent(`/u/${session.user.name}/`)}`)
   }
 
@@ -476,6 +483,129 @@ export async function createPortal() {
       const type = url.searchParams.get('type') ?? 'server'
       const code = type === 'expired' ? 'AUTH-401' : type === 'denied' ? 'AUTH-403' : type === 'notfound' ? 'SYS-404' : 'SVC-503'
       return sendHtml(res, type === 'server' ? 503 : 200, renderError({ code, type }))
+    }
+
+    if (path === '/_dsh/admin.js' && req.method === 'GET') {
+      return send(res, 200, adminClientJs, { 'Content-Type': 'application/javascript; charset=utf-8' })
+    }
+
+    if (path === '/_dsh/admin') {
+      if (req.method !== 'GET') return send(res, 405, '')
+      if (!session) return redirect(res, '/login')
+      if (session.user.role !== 'admin') {
+        return sendHtml(res, 403, renderError({ code: 'AUTH-403', type: 'denied', message: '仅管理员可访问平台资源管理。' }))
+      }
+      return sendHtml(res, 200, renderAdmin({
+        csrf: session.session.csrf,
+        user: session.user,
+        state: { ...platform.snapshot(), skills: await platform.listSkills() },
+      }))
+    }
+
+    if (path === '/_dsh/admin/state' && req.method === 'GET') {
+      if (!session) return sendJson(res, 401, { error: 'unauthorized' })
+      if (session.user.role !== 'admin') return sendJson(res, 403, { error: 'forbidden' })
+      return sendJson(res, 200, {
+        ...platform.snapshot(),
+        skills: await platform.listSkills(),
+        csrf: session.session.csrf,
+      })
+    }
+
+    if (path === '/_dsh/admin/history' && req.method === 'GET') {
+      if (!session) return sendJson(res, 401, { error: 'unauthorized' })
+      if (session.user.role !== 'admin') return sendJson(res, 403, { error: 'forbidden' })
+      return sendJson(res, 200, { entries: await platform.listHistory() })
+    }
+
+    if (path.startsWith('/_dsh/admin/') && req.method === 'POST') {
+      if (!session) return sendJson(res, 401, { error: 'unauthorized' })
+      if (session.user.role !== 'admin') return sendJson(res, 403, { error: 'forbidden' })
+      let body
+      try {
+        body = JSON.parse(await readBody(req, 4 * 1024 * 1024))
+      } catch {
+        return sendJson(res, 400, { error: 'invalid-json', message: '请求内容无效或过大。' })
+      }
+      if (!csrfMatches(body?.csrf_token, session.session.csrf)) {
+        return sendJson(res, 403, { error: 'csrf', message: '页面已过期，请刷新后重试。' })
+      }
+      try {
+        if (path === '/_dsh/admin/skills') {
+          const result = await platform.upsertSkill({ name: body.name, files: body.files }, session.user.name)
+          store.audit({ action: 'platform-skill-publish', result: 'ok', actor: session.user.name, detail: String(body.name ?? '') })
+          return sendJson(res, 200, result)
+        }
+        if (path === '/_dsh/admin/skills/delete') {
+          const result = await platform.deleteSkill(body.name, session.user.name)
+          store.audit({ action: 'platform-skill-delete', result: 'ok', actor: session.user.name, detail: String(body.name ?? '') })
+          return sendJson(res, 200, result)
+        }
+        if (path === '/_dsh/admin/mcp') {
+          const result = await platform.setMcp(body.servers, session.user.name)
+          store.audit({ action: 'platform-mcp-publish', result: 'ok', actor: session.user.name, detail: `${result.mcp}` })
+          return sendJson(res, 200, result)
+        }
+        if (path === '/_dsh/admin/agents') {
+          const result = await platform.setAgents(body.agents, session.user.name)
+          store.audit({ action: 'platform-agent-publish', result: 'ok', actor: session.user.name, detail: `${result.agents}` })
+          return sendJson(res, 200, result)
+        }
+        if (path === '/_dsh/admin/pending/approve') {
+          const result = await platform.approveSkillRequest(body.id, session.user.name)
+          store.audit({ action: 'platform-skill-approve', result: 'ok', actor: session.user.name, detail: String(body.id ?? '') })
+          return sendJson(res, 200, result)
+        }
+        if (path === '/_dsh/admin/pending/reject') {
+          const result = await platform.rejectSkillRequest(body.id, session.user.name, body.note)
+          store.audit({ action: 'platform-skill-reject', result: 'ok', actor: session.user.name, detail: String(body.id ?? '') })
+          return sendJson(res, 200, result)
+        }
+        if (path === '/_dsh/admin/rollback') {
+          const result = await platform.rollback(body.id, session.user.name)
+          store.audit({ action: 'platform-rollback', result: 'ok', actor: session.user.name, detail: String(body.id ?? '') })
+          return sendJson(res, 200, result)
+        }
+        return sendJson(res, 404, { error: 'not-found' })
+      } catch (err) {
+        const status = Number.isInteger(err?.status) ? err.status : 500
+        if (status >= 500) log.error('平台资源写入失败', { path, error: err.message })
+        return sendJson(res, status, { error: status === 400 ? 'invalid' : 'internal', message: err.message })
+      }
+    }
+
+    if (path === '/_dsh/publish') {
+      if (req.method !== 'GET') return send(res, 405, '')
+      if (!session) return redirect(res, '/login')
+      return sendHtml(res, 200, renderPublish({
+        csrf: session.session.csrf,
+        user: session.user,
+        skills: await platform.listPersonalSkills(session.user),
+        requests: platform.requestsOf(session.user.name),
+        ok: url.searchParams.get('ok') === '1',
+        error: url.searchParams.get('error') ?? '',
+      }))
+    }
+
+    if (path === '/_dsh/publish/request' && req.method === 'POST') {
+      if (!session) return redirect(res, '/login')
+      let form
+      try {
+        form = parseForm(await readBody(req))
+      } catch {
+        return sendHtml(res, 413, renderError({ code: 'SYS-413', type: 'server', message: '提交内容过大，请重试。' }))
+      }
+      if (!csrfMatches(form.csrf_token, session.session.csrf)) {
+        return sendHtml(res, 403, renderError({ code: 'AUTH-403', type: 'denied', message: '页面已过期，请返回后重试。' }))
+      }
+      try {
+        await platform.requestSkill({ user: session.user, source: String(form.source ?? ''), name: String(form.name ?? '') })
+        store.audit({ action: 'platform-skill-request', result: 'ok', actor: session.user.name, detail: String(form.name ?? '') })
+        return redirect(res, '/_dsh/publish?ok=1')
+      } catch (err) {
+        store.audit({ action: 'platform-skill-request', result: 'fail', actor: session.user.name, detail: String(form.name ?? '') })
+        return redirect(res, `/_dsh/publish?error=${encodeURIComponent(err.message || '申请失败')}`)
+      }
     }
 
     if (path === '/') {

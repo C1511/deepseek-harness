@@ -24,9 +24,20 @@
     providers:
       hz-vibecoding:
         api: openai-completions
+        # 内网 vLLM 不校验 Key，但 pi-ai 的自定义路由要求一个凭据来源；
+        # entrypoint 会把 /run/secrets/vllm.key 导出为 HZ_VIBECODING_API_KEY。
+        apiKeyEnv: HZ_VIBECODING_API_KEY
         # 部署时由 HZ_VIBECODING_BASE_URL 覆盖；未提供时保留占位地址，便于快速发现漏配。
         baseURL: http://vllm.invalid/v1
         models:
+          # 若内网模型是思考型（如 Qwen3.x），需要给模型加 reasoningEfforts，
+          # 并在 provider 上设 reasoning；否则 pi-ai 不会下发 enable_thinking：
+          #   reasoning: high
+          #   models:
+          #     - id: <模型 id>
+          #       reasoningEfforts: { off: , high: high }
+          #   compat: { thinkingFormat: qwen-chat-template }
+          # 注意：HZ_VIBECODING_MODELS 会整段重写 models 列表并丢掉上述字段，此时不要设置它。
           - id: glm-5.3-flash
             name: glm-5.3-flash
           - id: glm-5.3
@@ -50,6 +61,21 @@
   config:
     provider: hz-vibecoding
     model: glm-5.3-flash
+- id: permission
+  name: "@deepseek-ai/dsh-permission-presets"
+  config:
+    # 每个账号是独立容器；默认放开沙箱，保证 bash/curl 类技能可直接运行。
+    defaultPreset: danger-full-access
+    presets:
+      read-only:
+        sandbox: read-only
+        approval: ask
+      workspace-write:
+        sandbox: workspace-write
+        approval: ask
+      danger-full-access:
+        sandbox: danger-full-access
+        approval: never
 - id: agent-preset-registry
   name: "@deepseek-ai/dsh-agent-preset-registry"
   config:

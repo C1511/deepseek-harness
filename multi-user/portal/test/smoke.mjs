@@ -317,7 +317,169 @@ async function main() {
     assert(auditBody.entries.some((entry) => entry.action === 'password-change' && entry.result === 'ok'), '审计缺少改密记录')
     assert(auditBody.entries.some((entry) => entry.action === 'user-delete' && entry.result === 'ok'), '审计缺少删除账号记录')
 
-    // 13. 登出
+    // 13. 平台资源管理：管理员发布技能 / MCP / 智能体
+    const createdBoss = await fetch(`http://127.0.0.1:${ADMIN_PORT}/_admin/users`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ name: 'boss', display: '管理员', password: 'Admin@2026pass', role: 'admin', mustChangePassword: false }),
+    })
+    assert(createdBoss.status === 201, `创建管理员返回 ${createdBoss.status}`)
+    assert((await createdBoss.json()).user.role === 'admin', '管理员角色未保存')
+
+    const bossJar = cookieJar()
+    const bossLoginPage = await fetch(`${ORIGIN}/login`)
+    bossJar.absorb(bossLoginPage)
+    const bossCsrf = /name="csrf_token" value="([^"]+)"/.exec(await bossLoginPage.text())?.[1]
+    const bossLogin = await fetch(`${ORIGIN}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: bossJar.header() },
+      body: new URLSearchParams({ csrf_token: bossCsrf, username: 'boss', password: 'Admin@2026pass', captcha: 'ABCD' }),
+      redirect: 'manual',
+    })
+    assert(bossLogin.status === 302, `管理员登录返回 ${bossLogin.status}`)
+    assert(bossLogin.headers.get('location') === '/_dsh/admin', '管理员登录应进入平台资源管理')
+    bossJar.absorb(bossLogin)
+
+    const adminPage = await fetch(`${ORIGIN}/_dsh/admin`, { headers: { Cookie: bossJar.header() } })
+    assert(adminPage.status === 200, `管理页返回 ${adminPage.status}`)
+    assert((await adminPage.text()).includes('平台资源管理'), '管理页内容缺失')
+
+    const forbidden = await fetch(`${ORIGIN}/_dsh/admin`, { headers: { Cookie: jar.header() }, redirect: 'manual' })
+    assert(forbidden.status === 403, `普通用户访问管理页应 403，实际 ${forbidden.status}`)
+
+    const platformState = await fetch(`${ORIGIN}/_dsh/admin/state`, { headers: { Cookie: bossJar.header() } })
+    assert(platformState.status === 200, `平台资源状态返回 ${platformState.status}`)
+    const platformJson = await platformState.json()
+    assert(Array.isArray(platformJson.skills) && Array.isArray(platformJson.tools), '平台资源状态结构不正确')
+    assert(platformJson.tools.length > 0, '工具目录为空')
+
+    const badCsrf = await fetch(`${ORIGIN}/_dsh/admin/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bossJar.header() },
+      body: JSON.stringify({ csrf_token: 'wrong-token', servers: [] }),
+    })
+    assert(badCsrf.status === 403, `错误 CSRF 应 403，实际 ${badCsrf.status}`)
+
+    const publishedSkill = await fetch(`${ORIGIN}/_dsh/admin/skills`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bossJar.header() },
+      body: JSON.stringify({
+        csrf_token: platformJson.csrf,
+        name: 'police-suspect-search',
+        files: [{ path: 'SKILL.md', content: '---\nname: police-suspect-search\ndescription: 检索嫌犯信息\n---\n步骤\n' }],
+      }),
+    })
+    assert(publishedSkill.status === 200, `发布技能返回 ${publishedSkill.status}`)
+    const skillFile = path.join(dataRoot, 'platform', 'shared', 'skills', 'police-suspect-search', 'SKILL.md')
+    assert(await fsp.stat(skillFile).then(() => true).catch(() => false), '平台技能未写入共享目录')
+
+    const publishedMcp = await fetch(`${ORIGIN}/_dsh/admin/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bossJar.header() },
+      body: JSON.stringify({
+        csrf_token: platformJson.csrf,
+        servers: [{ name: 'hive', transport: 'streamable-http', url: 'http://hive.internal/mcp', headers: {} }],
+      }),
+    })
+    assert(publishedMcp.status === 200, `发布 MCP 返回 ${publishedMcp.status}`)
+
+    const publishedAgent = await fetch(`${ORIGIN}/_dsh/admin/agents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bossJar.header() },
+      body: JSON.stringify({
+        csrf_token: platformJson.csrf,
+        agents: [{ id: 'daily-legal', name: '法制日报智能体', persona: '你负责法制日报写作。', tools: ['fs', 'office'] }],
+      }),
+    })
+    assert(publishedAgent.status === 200, `发布智能体返回 ${publishedAgent.status}`)
+
+    const template = await fsp.readFile(path.join(dataRoot, 'platform', 'profile-base.yml'), 'utf8')
+    assert(template.includes('platform-shared') && template.includes('/opt/dsh/shared/skills'), '模板缺少平台技能 provider')
+    assert(template.includes('mcp-manager') && template.includes('http://hive.internal/mcp'), '模板缺少平台 MCP')
+    assert(template.includes('platform-preset-1') && template.includes('daily-legal'), '模板缺少平台智能体槽位')
+    assert(template.includes('>>> platform-resources') && template.includes('<<< platform-resources'), '模板受管区块标记缺失')
+
+    // 13.1 二进制技能（base64）
+    const binary = Buffer.from([0, 1, 2, 255])
+    const publishedBinary = await fetch(`${ORIGIN}/_dsh/admin/skills`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bossJar.header() },
+      body: JSON.stringify({
+        csrf_token: platformJson.csrf,
+        name: 'binary-skill',
+        files: [
+          { path: 'SKILL.md', content: '---\nname: binary-skill\ndescription: 二进制技能\n---\n内容\n' },
+          { path: 'assets/icon.bin', content: binary.toString('base64'), encoding: 'base64' },
+        ],
+      }),
+    })
+    assert(publishedBinary.status === 200, `发布二进制技能返回 ${publishedBinary.status}`)
+    const storedBinary = await fsp.readFile(path.join(dataRoot, 'platform', 'shared', 'skills', 'binary-skill', 'assets', 'icon.bin'))
+    assert(Buffer.compare(storedBinary, binary) === 0, '二进制技能文件内容不一致')
+
+    // 13.2 发布历史与回滚
+    const historyResponse = await fetch(`${ORIGIN}/_dsh/admin/history`, { headers: { Cookie: bossJar.header() } })
+    assert(historyResponse.status === 200, `发布历史返回 ${historyResponse.status}`)
+    const historyJson = await historyResponse.json()
+    assert(historyJson.entries.length >= 4, `发布历史条目不足：${historyJson.entries.length}`)
+    const rollbackTarget = historyJson.entries.find((entry) => entry.mcp === 1 && entry.agents === 1)
+    assert(rollbackTarget, '未找到包含 MCP 与智能体的历史快照')
+
+    const clearedMcp = await fetch(`${ORIGIN}/_dsh/admin/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bossJar.header() },
+      body: JSON.stringify({ csrf_token: platformJson.csrf, servers: [] }),
+    })
+    assert(clearedMcp.status === 200, `清空 MCP 返回 ${clearedMcp.status}`)
+    const rolledBack = await fetch(`${ORIGIN}/_dsh/admin/rollback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bossJar.header() },
+      body: JSON.stringify({ csrf_token: platformJson.csrf, id: rollbackTarget.id }),
+    })
+    assert(rolledBack.status === 200, `回滚返回 ${rolledBack.status}`)
+    const rolledTemplate = await fsp.readFile(path.join(dataRoot, 'platform', 'profile-base.yml'), 'utf8')
+    assert(rolledTemplate.includes('http://hive.internal/mcp'), '回滚未恢复 MCP')
+    assert(rolledTemplate.includes('daily-legal'), '回滚未恢复智能体')
+
+    // 13.3 个人技能申请发布
+    const aliceUuid = usersDoc.users.alice.uuid
+    const personalDir = path.join(dataRoot, 'users', aliceUuid, 'workspace', '.dsh', 'skills', 'personal-demo')
+    await fsp.mkdir(personalDir, { recursive: true })
+    await fsp.writeFile(path.join(personalDir, 'SKILL.md'), '---\nname: personal-demo\ndescription: 个人技能\n---\n内容\n')
+
+    const publishPage = await fetch(`${ORIGIN}/_dsh/publish`, { headers: { Cookie: jar.header() } })
+    assert(publishPage.status === 200 && (await publishPage.text()).includes('申请发布个人技能'), '用户发布页渲染失败')
+
+    const submitRequest = await fetch(`${ORIGIN}/_dsh/publish/request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: jar.header() },
+      body: new URLSearchParams({ csrf_token: jar.get('dsh_csrf'), source: 'workspace', name: 'personal-demo' }),
+      redirect: 'manual',
+    })
+    assert(submitRequest.status === 302, `提交发布申请返回 ${submitRequest.status}`)
+    assert(String(submitRequest.headers.get('location')).startsWith('/_dsh/publish?ok=1'), '发布申请跳转不正确')
+
+    const stateAfterRequest = await (await fetch(`${ORIGIN}/_dsh/admin/state`, { headers: { Cookie: bossJar.header() } })).json()
+    const pendingItem = (stateAfterRequest.pending || []).find((item) => item.name === 'personal-demo')
+    assert(pendingItem, '待审核申请未出现在管理页')
+
+    const approved = await fetch(`${ORIGIN}/_dsh/admin/pending/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bossJar.header() },
+      body: JSON.stringify({ csrf_token: platformJson.csrf, id: pendingItem.id }),
+    })
+    assert(approved.status === 200, `通过发布申请返回 ${approved.status}`)
+    const approvedSkill = path.join(dataRoot, 'platform', 'shared', 'skills', 'personal-demo', 'SKILL.md')
+    assert(await fsp.stat(approvedSkill).then(() => true).catch(() => false), '通过申请后平台技能不存在')
+
+    const deletedSkill = await fetch(`${ORIGIN}/_dsh/admin/skills/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bossJar.header() },
+      body: JSON.stringify({ csrf_token: platformJson.csrf, name: 'police-suspect-search' }),
+    })
+    assert(deletedSkill.status === 200, `删除技能返回 ${deletedSkill.status}`)
+
+    // 14. 登出
     const logoutPage = await fetch(`${ORIGIN}/logout`, { headers: { Cookie: jar.header() } })
     assert(logoutPage.status === 200 && (await logoutPage.text()).includes('确认退出'), '登出确认页渲染失败')
     const sessionCookie = jar.get('dsh_portal_session')
@@ -335,7 +497,7 @@ async function main() {
     })
     assert(afterLogout.status === 401, `登出后会话应失效，实际 ${afterLogout.status}`)
 
-    console.log('冒烟测试通过：登录 / 启动页 / 换 Cookie / 跨用户拒绝 / 滚动升级 / 强制改密 / 删除账号 / 审计 / 登出')
+    console.log('冒烟测试通过：登录 / 启动页 / 换 Cookie / 跨用户拒绝 / 滚动升级 / 强制改密 / 删除账号 / 平台资源 / 审计 / 登出')
   } catch (err) {
     console.error(`冒烟测试失败：${err.message}`)
     if (output) console.error(`--- portal 输出 ---\n${output}`)
