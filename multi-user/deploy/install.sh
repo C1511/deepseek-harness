@@ -84,9 +84,12 @@ export DSH_DATA_ROOT="$DATA_ROOT" DSH_BACKUP_DIR="$BACKUP_DIR"
 if docker image inspect "$DSH_PORTAL_IMAGE" >/dev/null 2>&1; then
   log "启动门户（使用本地镜像 $DSH_PORTAL_IMAGE）"
   docker compose up -d --no-build --no-deps portal
-else
-  log "未找到门户镜像，尝试本地构建（需要能访问 Docker Hub）"
+elif [ "${ALLOW_PORTAL_BUILD:-0}" = "1" ]; then
+  log "未找到门户镜像 $DSH_PORTAL_IMAGE，按 ALLOW_PORTAL_BUILD=1 本地构建"
   docker compose up -d --build --no-deps portal
+else
+  # 内网无外网时构建只会报 registry TLS 错误，这里直接给出可用结论。
+  die "门户镜像不存在：$DSH_PORTAL_IMAGE。请先 docker load，或在 deploy.sh 填写 DSH_PORTAL_IMAGE_TAR（离线环境设 ALLOW_PORTAL_BUILD=1 才会本地构建）"
 fi
 
 healthy() {
