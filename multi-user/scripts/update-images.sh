@@ -88,13 +88,30 @@ if [ "$SKIP_DEPLOY" != "1" ]; then
   # 下面按更新前账号列表重建，同样不会动到刚补建的账号。
   CREATE_TEST_USER=0 bash "$ROOT_DIR/deploy/deploy.sh"
 
-  # 现场 deploy.sh 可能把镜像/tar 写死成旧版本：核对门户实际使用的镜像，
-  # 不一致就停下，避免继续用旧门户 + 新镜像重建账号（会出现 image-missing）。
+  env_of() {
+    docker inspect dsh-portal --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
+      | sed -n "s/^$1=//p" | head -1
+  }
+  portal_image=$(docker inspect dsh-portal --format '{{.Config.Image}}' 2>/dev/null || true)
+  if [ "$portal_image" != "$DSH_PORTAL_IMAGE" ]; then
+    # 现场 deploy.sh 可能把镜像和镜像包写死成旧版本。这里沿用门户已有配置
+    # （域名、数据目录、模型参数），用本次镜像再执行一次幂等的 install.sh。
+    log "门户仍在使用 $portal_image，按 $DSH_PORTAL_IMAGE 重新安装门户与 Nginx"
+    for name in PUBLIC_ORIGIN DSH_DATA_ROOT DSH_BACKUP_DIR DSH_SLOT_MAX \
+                HZ_VIBECODING_BASE_URL HZ_VIBECODING_MODELS HZ_VIBECODING_DEFAULT_MODEL; do
+      value=$(env_of "$name")
+      [ -z "$value" ] || export "$name=$value"
+    done
+    DSH_IMAGE="$DSH_IMAGE" DSH_PORTAL_IMAGE="$DSH_PORTAL_IMAGE" DSH_NGINX_IMAGE="$DSH_NGINX_IMAGE" \
+    DSH_PORTAL_IMAGE_TAR='' DSH_NGINX_IMAGE_TAR='' \
+      bash "$ROOT_DIR/deploy/install.sh"
+  fi
+
+  # 自愈后仍不一致就停下，避免用旧门户 + 新镜像重建账号（会报 image-missing）。
   portal_image=$(docker inspect dsh-portal --format '{{.Config.Image}}' 2>/dev/null || true)
   [ "$portal_image" = "$DSH_PORTAL_IMAGE" ] \
     || die "门户镜像未切到 $DSH_PORTAL_IMAGE（当前 ${portal_image:-未知}）。请检查 deploy.sh 的 DSH_PORTAL_IMAGE / DSH_PORTAL_IMAGE_TAR"
-  portal_dsh_image=$(docker inspect dsh-portal --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
-    | sed -n 's/^DSH_IMAGE=//p' | head -1)
+  portal_dsh_image=$(env_of DSH_IMAGE)
   [ "$portal_dsh_image" = "$DSH_IMAGE" ] \
     || die "门户收到的 DSH_IMAGE 不是 $DSH_IMAGE（当前 ${portal_dsh_image:-空}）。请检查 deploy.sh 的 DSH_IMAGE / DSH_IMAGE_TAR"
 fi
