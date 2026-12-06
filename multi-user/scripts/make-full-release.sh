@@ -21,8 +21,9 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/images"
 
 cp -a "$ROOT_DIR" "$STAGE/multi-user"
-cp "$STAGE/multi-user/deploy/deploy.sh" "$STAGE/multi-user/deploy/deploy.sh.template"
+# 现场 deploy.sh 含真实域名/模型地址，不能进发布包；模板用仓库里带占位值的版本。
 rm -f "$STAGE/multi-user/deploy/deploy.sh"
+[ -f "$STAGE/multi-user/deploy/deploy.sh.template" ] || { echo "缺少 deploy.sh.template" >&2; exit 1; }
 cp "$ROOT_DIR/scripts/setup.sh" "$STAGE/setup.sh"
 chmod +x "$STAGE/setup.sh" "$STAGE/multi-user/scripts/"*.sh
 

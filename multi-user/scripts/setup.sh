@@ -68,6 +68,8 @@ bash "$DEPLOY"
 
 # 从旧版本迁移时，已有 dsh-u-* 容器仍使用旧镜像；统一重建一次
 if docker ps -a --filter name=dsh-u- --format '{{.Names}}' | grep -q .; then
-  log "检测到已有用户容器，用新镜像重建"
-  docker exec dsh-portal node /app/scripts/userctl.mjs upgrade --all --image "${DSH_IMAGE:-dsh-zhongyou:20261204}"
+  # 镜像 tag 取自本次 images/ 里的 tar 文件名，避免回落到写死的旧版本
+  NEW_IMAGE=${DSH_IMAGE:-$(basename "$DSH_TAR" .tar)}
+  log "检测到已有用户容器，用 $NEW_IMAGE 重建"
+  docker exec dsh-portal node /app/scripts/userctl.mjs upgrade --all --image "$NEW_IMAGE"
 fi

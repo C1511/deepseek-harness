@@ -37,7 +37,7 @@ HZ_VIBECODING_MODELS="glm-5.3-flash,glm-5.3"       # 模型 id，逗号分隔
 HZ_VIBECODING_DEFAULT_MODEL="glm-5.3-flash"
 VLLM_KEY="internal"                      # vLLM 无鉴权就保留 internal
 
-CREATE_TEST_USER=1                       # 1=自动创建测试账号
+CREATE_TEST_USER=${CREATE_TEST_USER:-1}  # 1=自动创建测试账号；更新镜像时由 update-images.sh 置 0
 TEST_USER="testuser"
 TEST_DISPLAY="测试账号"
 # ======================================================================

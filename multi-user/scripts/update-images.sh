@@ -39,8 +39,8 @@ if [ "${1:-}" != "--yes" ]; then
 将执行：
   1. 加载镜像：$DSH_IMAGE、$DSH_PORTAL_IMAGE、$DSH_NGINX_IMAGE
   2. 更新门户/Nginx 配置（$( [ "$SKIP_DEPLOY" = "1" ] && echo 跳过 || echo 执行 deploy.sh )）
-  3. 用 $DSH_IMAGE 重建所有启用账号容器（$( [ "$SKIP_USERS" = "1" ] && echo 跳过 || echo 全量重建 )）
-用户数据不会删除，但正在运行的任务会中断。
+  3. 用 $DSH_IMAGE 重建更新前已存在的账号容器（$( [ "$SKIP_USERS" = "1" ] && echo 跳过 || echo 全量重建 )）
+用户数据不会删除，但正在运行的任务会中断；更新过程中补建的账号不会被重建。
 EOF
   read -r -p "输入 yes 继续：" answer
   [ "$answer" = "yes" ] || die "已取消"
@@ -66,14 +66,30 @@ load_image "$DSH_NGINX_TAR" "$DSH_NGINX_IMAGE"
 export DSH_IMAGE DSH_PORTAL_IMAGE DSH_NGINX_IMAGE
 export DSH_IMAGE_TAR='' DSH_PORTAL_IMAGE_TAR='' DSH_NGINX_IMAGE_TAR=''
 
+# 更新前已存在的启用账号。deploy.sh 可能补建测试账号，它不是本次镜像更新的对象：
+# 否则账号刚创建就又被重建并拉起一个实例。
+users_before=$(docker exec dsh-portal node /app/scripts/userctl.mjs list 2>/dev/null \
+  | awk -F'\t' 'NR>1 && $4 == "状态=active" {print $1}') || users_before=''
+
 if [ "$SKIP_DEPLOY" != "1" ]; then
   log "更新门户与 Nginx"
-  bash "$ROOT_DIR/deploy/deploy.sh"
+  # 更新流程不创建测试账号。新版 deploy.sh 识别该开关；旧版会忽略，
+  # 下面按更新前账号列表重建，同样不会动到刚补建的账号。
+  CREATE_TEST_USER=0 bash "$ROOT_DIR/deploy/deploy.sh"
 fi
 
 if [ "$SKIP_USERS" != "1" ]; then
   log "用 $DSH_IMAGE 重建用户容器"
-  docker exec dsh-portal node /app/scripts/userctl.mjs upgrade --all --image "$DSH_IMAGE"
+  if [ -z "$users_before" ]; then
+    docker exec dsh-portal node /app/scripts/userctl.mjs upgrade --all --image "$DSH_IMAGE"
+  else
+    failed=0
+    for name in $users_before; do
+      docker exec dsh-portal node /app/scripts/userctl.mjs upgrade "$name" --image "$DSH_IMAGE" \
+        || failed=$((failed + 1))
+    done
+    [ "$failed" -eq 0 ] || die "有 $failed 个账号重建失败，请查看上面的输出"
+  fi
 fi
 
 log "健康检查"
