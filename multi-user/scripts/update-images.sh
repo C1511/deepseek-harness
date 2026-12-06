@@ -18,12 +18,14 @@ set -euo pipefail
 
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 DIST_DIR=${DIST_DIR:-"$ROOT_DIR/../dist"}
-DSH_IMAGE=${DSH_IMAGE:-dsh-zhongyou:20261204}
+# 镜像 tag 跟随镜像包文件名（发布包按 dsh-zhongyou-<tag>.tar 命名），避免版本升级时
+# 回落到这里写死的旧 tag；显式设置 DSH_IMAGE 等环境变量时以其为准。
 DSH_TAR=${DSH_TAR:-"$DIST_DIR/dsh-zhongyou-20261204.tar"}
-DSH_PORTAL_IMAGE=${DSH_PORTAL_IMAGE:-dsh-portal:0.1.0}
+DSH_IMAGE=${DSH_IMAGE:-$(basename "$DSH_TAR" .tar)}
 DSH_PORTAL_TAR=${DSH_PORTAL_TAR:-"$DIST_DIR/dsh-portal-0.1.0.tar"}
-DSH_NGINX_IMAGE=${DSH_NGINX_IMAGE:-nginx:1.30.8}
+DSH_PORTAL_IMAGE=${DSH_PORTAL_IMAGE:-$(basename "$DSH_PORTAL_TAR" .tar)}
 DSH_NGINX_TAR=${DSH_NGINX_TAR:-"$DIST_DIR/nginx-1.30.8.tar"}
+DSH_NGINX_IMAGE=${DSH_NGINX_IMAGE:-$(basename "$DSH_NGINX_TAR" .tar)}
 SKIP_DEPLOY=${SKIP_DEPLOY:-0}
 SKIP_USERS=${SKIP_USERS:-0}
 

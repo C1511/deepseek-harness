@@ -57,6 +57,10 @@ if docker inspect dsh-portal >/dev/null 2>&1; then
   log "检测到已有部署，执行更新"
   export DIST_DIR="$IMAGE_DIR"
   export DSH_TAR DSH_PORTAL_TAR="$PORTAL_TAR" DSH_NGINX_TAR="$NGINX_TAR"
+  # 镜像 tag 跟随本次包内的 tar 文件名，避免 update-images.sh 回落到旧版本
+  export DSH_IMAGE=$(basename "$DSH_TAR" .tar)
+  export DSH_PORTAL_IMAGE=$(basename "$PORTAL_TAR" .tar)
+  export DSH_NGINX_IMAGE=$(basename "$NGINX_TAR" .tar)
   exec bash "$ROOT/multi-user/scripts/update-images.sh" --yes
 fi
 
