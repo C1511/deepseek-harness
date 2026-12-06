@@ -20,23 +20,40 @@ function escapeHtmlText(value: string): string {
 }
 
 /**
- * Government builds ship only the platform's own artwork. Vite copies every
- * `public/` file into the output even when the rewritten HTML and manifest no
- * longer reference it, so the upstream DeepSeek/盅友 brand files must be removed
- * after the bundle is written.
+ * Brand builds ship only their own artwork. Vite copies every `public/` file
+ * into the output and never puts the public manifest in the Rollup bundle, so
+ * both the manifest rewrite and the removal of upstream DeepSeek/盅友 files
+ * happen after the bundle is written.
  */
-function govIconPrune(): Plugin {
+function brandPublicAssets(): Plugin {
   const gov = process.env.DSH_CLIENT_BUILD_PROFILE === 'gov'
+  const 盅友 = process.env.DSH_CLIENT_BUILD_PROFILE === '盅友'
   const upstream = [
     'favicon.svg', 'favicon-dark.svg', 'apple-touch-icon.png',
     'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', '盅友-mark.png',
   ]
   return {
-    name: 'dsh-gov-icon-prune',
-    apply: () => gov,
+    name: 'dsh-brand-public-assets',
+    apply: () => gov || 盅友,
     async closeBundle() {
       const outDir = fileURLToPath(new URL('dist', import.meta.url))
-      await Promise.all(upstream.map(name => rm(resolve(outDir, name), { force: true })))
+      const manifestFile = resolve(outDir, 'manifest.webmanifest')
+      const parsed: unknown = JSON.parse(await readFile(manifestFile, 'utf8'))
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        throw new Error('vite: manifest.webmanifest must contain an object')
+      }
+      await writeFile(manifestFile, `${JSON.stringify({
+        ...parsed,
+        name: gov ? '警务智能体平台' : '盅友',
+        short_name: gov ? '警务智能体平台' : '盅友',
+        icons: gov
+          ? [
+              { src: 'gov-mark-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+              { src: 'gov-mark.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            ]
+          : [{ src: '盅友-mark.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' }],
+      }, null, 2)}\n`)
+      if (gov) await Promise.all(upstream.map(name => rm(resolve(outDir, name), { force: true })))
     },
   }
 }
@@ -65,26 +82,6 @@ function clientDocumentTitle(): Plugin {
       if (!盅友) return titled
       return titled
         .replace(/\s*<link rel="icon"[^>]+>\s*/gu, '\n    <link rel="icon" type="image/png" href="/盅友-mark.png" />\n')
-    },
-    generateBundle(_options, bundle) {
-      if (!盅友 && !gov) return
-      const manifest = Object.values(bundle).find(item => item.type === 'asset' && item.fileName === 'manifest.webmanifest')
-      if (manifest?.type !== 'asset') return
-      const parsed: unknown = JSON.parse(typeof manifest.source === 'string'
-        ? manifest.source
-        : new TextDecoder().decode(manifest.source))
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        throw new Error('vite: manifest.webmanifest must contain an object')
-      }
-      manifest.source = `${JSON.stringify({
-        ...parsed,
-        name: gov ? '警务智能体平台' : '盅友',
-        short_name: gov ? '警务智能体平台' : '盅友',
-        icons: [gov
-          ? { src: 'gov-mark-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }
-          : { src: '盅友-mark.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' },
-        ...gov ? [{ src: 'gov-mark.png', sizes: '512x512', type: 'image/png', purpose: 'any' }] : []],
-      }, null, 2)}\n`
     },
   }
 }
@@ -230,7 +227,7 @@ export default defineConfig({
   // directory, and the served index resolves identically from the site root.
   base: './',
   plugins: [
-    rejectStandaloneServe(), clientDocumentTitle(), govIconPrune(), brandFontLicense(), katexWoff2Fonts(), react(), emitPreviewPage(),
+    rejectStandaloneServe(), clientDocumentTitle(), brandPublicAssets(), brandFontLicense(), katexWoff2Fonts(), react(), emitPreviewPage(),
     productWebBundleIsolation(src('../..'), src('.')),
   ],
   build: {
