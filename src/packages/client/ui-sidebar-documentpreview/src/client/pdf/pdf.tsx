@@ -1,4 +1,6 @@
 /** PDF page presentation; binary content and tab information come from the document owner. */
+// Must evaluate before PDF.js is imported below: PDF.js 6 needs this method on older engines.
+import './compat.ts'
 import { useCallback, useEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'

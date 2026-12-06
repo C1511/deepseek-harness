@@ -36,6 +36,7 @@ FROM node:26.13.1-bookworm-slim AS runtime
 # 重建产物(patch 生效时)需要 TS/vite 工具链;插件含原生模块时需要编译工具链。
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates bash git curl jq ripgrep python3 make g++ pkg-config procps openssh-client \
+      fonts-dejavu-core fonts-liberation fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g --silent pnpm@11.28.5
 COPY --from=build --chown=node:node /opt/dsh-src /opt/dsh-src

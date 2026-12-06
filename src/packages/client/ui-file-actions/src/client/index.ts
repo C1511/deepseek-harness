@@ -4,7 +4,11 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { DesktopFileActions, FileActions } from '../types.ts'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
+import { fileMediaUrl } from '@deepseek-ai/dsh-util-workspace-path'
+import mime from 'mime'
 import { registerFileMenus } from './context-menus.tsx'
+import { PreviewDownloadAction } from './preview-download.tsx'
 import { zh, en, ja, es, fr, de, ru, pt, type FileActionKey } from './locales.ts'
 import { BrowserFileActions } from './files.ts'
 
@@ -35,5 +39,20 @@ export function apply(ctx: Context): void {
       })) yield child.slots.register({ name: 'contextMenu.icon', key }, Icon)
     })
     registerFileMenus(child, actions, child.locale.bind('fileActions'))
+    /** Save the previewed file directly, so a failed render cannot hide the download. */
+    const downloadFromPreview = async (absolutePath: string): Promise<void> => {
+      await actions.save({
+        url: fileMediaUrl(document.baseURI, absolutePath) ?? absolutePath,
+        name: absolutePath.slice(Math.max(absolutePath.lastIndexOf('/'), absolutePath.lastIndexOf('\\')) + 1),
+        mediaType: mime.getType(absolutePath) ?? '',
+      }, 'download')
+    }
+    const previewDownload = (): { download: typeof downloadFromPreview } => ({ download: downloadFromPreview })
+    child.slots.inject('sidebar.right.tab.document.actions', () => child.slots.register({
+      name: 'sidebar.right.tab.document.actions', id: 'file-actions', locale: 'fileActions', inject: previewDownload,
+    }, PreviewDownloadAction))
+    child.slots.inject('sidebar.right.tab.document.unpreviewable', () => child.slots.register({
+      name: 'sidebar.right.tab.document.unpreviewable', id: 'file-actions', locale: 'fileActions', inject: previewDownload,
+    }, PreviewDownloadAction))
   })
 }

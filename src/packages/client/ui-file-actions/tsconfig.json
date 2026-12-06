@@ -34,6 +34,9 @@
     },
     {
       "path": "../../util/workspace-path"
+    },
+    {
+      "path": "../ui-sidebar-documentpreview/tsconfig.client.json"
     }
   ]
 }
