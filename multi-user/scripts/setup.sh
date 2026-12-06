@@ -25,6 +25,13 @@ first_image() {
   ls -1t $files | head -1
 }
 
+# 发布包按 <仓库>-<tag>.tar 命名，还原成 <仓库>:<tag>；tag 本身可能带连字符。
+image_ref() {
+  local base
+  base=$(basename "$1" .tar)
+  printf '%s:%s\n' "$2" "${base#"$2"-}"
+}
+
 [ "$(id -u)" -eq 0 ] || die "请以 root 运行：sudo bash $0"
 command -v docker >/dev/null 2>&1 || die "未找到 docker"
 [ -d "$IMAGE_DIR" ] || die "缺少镜像目录：$IMAGE_DIR"
@@ -58,9 +65,9 @@ if docker inspect dsh-portal >/dev/null 2>&1; then
   export DIST_DIR="$IMAGE_DIR"
   export DSH_TAR DSH_PORTAL_TAR="$PORTAL_TAR" DSH_NGINX_TAR="$NGINX_TAR"
   # 镜像 tag 跟随本次包内的 tar 文件名，避免 update-images.sh 回落到旧版本
-  export DSH_IMAGE=$(basename "$DSH_TAR" .tar)
-  export DSH_PORTAL_IMAGE=$(basename "$PORTAL_TAR" .tar)
-  export DSH_NGINX_IMAGE=$(basename "$NGINX_TAR" .tar)
+  export DSH_IMAGE=$(image_ref "$DSH_TAR" dsh-zhongyou)
+  export DSH_PORTAL_IMAGE=$(image_ref "$PORTAL_TAR" dsh-portal)
+  export DSH_NGINX_IMAGE=$(image_ref "$NGINX_TAR" nginx)
   exec bash "$ROOT/multi-user/scripts/update-images.sh" --yes
 fi
 

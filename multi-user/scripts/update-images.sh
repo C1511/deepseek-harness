@@ -18,14 +18,23 @@ set -euo pipefail
 
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 DIST_DIR=${DIST_DIR:-"$ROOT_DIR/../dist"}
-# 镜像 tag 跟随镜像包文件名（发布包按 dsh-zhongyou-<tag>.tar 命名），避免版本升级时
-# 回落到这里写死的旧 tag；显式设置 DSH_IMAGE 等环境变量时以其为准。
+
+# 发布包按 <仓库>-<tag>.tar 命名（如 dsh-zhongyou-20261206.tar），这里还原成
+# <仓库>:<tag>。不能简单把最后一个 - 换成 :，tag 本身可能带连字符（0.2.2-rc.4-c7e7f66）。
+image_ref() {
+  local base
+  base=$(basename "$1" .tar)
+  printf '%s:%s\n' "$2" "${base#"$2"-}"
+}
+
+# 镜像 tag 跟随镜像包文件名，避免版本升级时回落到写死的旧 tag；
+# 显式设置 DSH_IMAGE 等环境变量时以其为准。
 DSH_TAR=${DSH_TAR:-"$DIST_DIR/dsh-zhongyou-20261204.tar"}
-DSH_IMAGE=${DSH_IMAGE:-$(basename "$DSH_TAR" .tar)}
+DSH_IMAGE=${DSH_IMAGE:-$(image_ref "$DSH_TAR" dsh-zhongyou)}
 DSH_PORTAL_TAR=${DSH_PORTAL_TAR:-"$DIST_DIR/dsh-portal-0.1.0.tar"}
-DSH_PORTAL_IMAGE=${DSH_PORTAL_IMAGE:-$(basename "$DSH_PORTAL_TAR" .tar)}
+DSH_PORTAL_IMAGE=${DSH_PORTAL_IMAGE:-$(image_ref "$DSH_PORTAL_TAR" dsh-portal)}
 DSH_NGINX_TAR=${DSH_NGINX_TAR:-"$DIST_DIR/nginx-1.30.8.tar"}
-DSH_NGINX_IMAGE=${DSH_NGINX_IMAGE:-$(basename "$DSH_NGINX_TAR" .tar)}
+DSH_NGINX_IMAGE=${DSH_NGINX_IMAGE:-$(image_ref "$DSH_NGINX_TAR" nginx)}
 SKIP_DEPLOY=${SKIP_DEPLOY:-0}
 SKIP_USERS=${SKIP_USERS:-0}
 
@@ -78,6 +87,16 @@ if [ "$SKIP_DEPLOY" != "1" ]; then
   # 更新流程不创建测试账号。新版 deploy.sh 识别该开关；旧版会忽略，
   # 下面按更新前账号列表重建，同样不会动到刚补建的账号。
   CREATE_TEST_USER=0 bash "$ROOT_DIR/deploy/deploy.sh"
+
+  # 现场 deploy.sh 可能把镜像/tar 写死成旧版本：核对门户实际使用的镜像，
+  # 不一致就停下，避免继续用旧门户 + 新镜像重建账号（会出现 image-missing）。
+  portal_image=$(docker inspect dsh-portal --format '{{.Config.Image}}' 2>/dev/null || true)
+  [ "$portal_image" = "$DSH_PORTAL_IMAGE" ] \
+    || die "门户镜像未切到 $DSH_PORTAL_IMAGE（当前 ${portal_image:-未知}）。请检查 deploy.sh 的 DSH_PORTAL_IMAGE / DSH_PORTAL_IMAGE_TAR"
+  portal_dsh_image=$(docker inspect dsh-portal --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
+    | sed -n 's/^DSH_IMAGE=//p' | head -1)
+  [ "$portal_dsh_image" = "$DSH_IMAGE" ] \
+    || die "门户收到的 DSH_IMAGE 不是 $DSH_IMAGE（当前 ${portal_dsh_image:-空}）。请检查 deploy.sh 的 DSH_IMAGE / DSH_IMAGE_TAR"
 fi
 
 if [ "$SKIP_USERS" != "1" ]; then
