@@ -85,7 +85,7 @@ export const config = {
   vllmDefaultModel: str('HZ_VIBECODING_DEFAULT_MODEL', ''),
 
   // 品牌占位，接入时由甲方素材替换
-  brandUnit: str('BRAND_UNIT_NAME', 'XX市公安局'),
+  brandUnit: str('BRAND_UNIT_NAME', '郴州市公安局'),
   brandUnitSub: str('BRAND_UNIT_SUB', '政务内网 · 内部办公系统'),
   brandPlatform: str('BRAND_PLATFORM_NAME', '警务智能体平台'),
   brandFooterTech: str('BRAND_FOOTER_TECH', '技术支持：XXX'),

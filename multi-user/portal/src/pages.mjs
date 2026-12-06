@@ -15,7 +15,10 @@ function scriptJson(value) {
   return JSON.stringify(value).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')
 }
 
-const FAVICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230B3B6F'/%3E%3Cpath d='M9 10h14v2H9zm0 5h14v2H9zm0 5h9v2H9z' fill='%23fff'/%3E%3C/svg%3E"
+const FAVICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 29 6v11c0 7.5-5.5 12-13 14C8.5 29 3 24.5 3 17V6z' fill='%230B3B6F'/%3E%3Cpath d='M16 8.5l1.4 3.4 3.6.2-2.8 2.3.9 3.5-3.1-1.9-3.1 1.9.9-3.5-2.8-2.3 3.6-.2z' fill='%23F2D68A'/%3E%3C/svg%3E"
+
+/** 警徽标识：郴州市公安局官方警徽（PNG），页面与静态稿统一使用。 */
+const POLICE_BADGE = '<img class="emblem" src="/assets/police-badge.png" alt="警徽" />'
 
 const BASE_CSS = `
 :root {
@@ -104,11 +107,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, img:focus-visible {
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .emblem {
   width: 48px; height: 48px; flex: 0 0 48px;
-  border: 1px dashed #B9C7D9; border-radius: 50%;
   display: grid; place-items: center;
-  color: #8794A6; font-size: 9px; letter-spacing: 1px; line-height: 1.3; text-align: center;
+  filter: drop-shadow(0 2px 4px rgba(12, 40, 74, 0.18));
   user-select: none;
 }
+.emblem img { width: 100%; height: 100%; display: block; object-fit: contain; }
 .unit-name { font-size: 15px; font-weight: 600; letter-spacing: 1px; color: #17253A; }
 .unit-sub { margin-top: 1px; font-size: 11px; color: var(--muted-2); letter-spacing: 0.5px; }
 .platform-name { font-size: 15px; font-weight: 600; letter-spacing: 3px; color: var(--gov-blue); white-space: nowrap; }
@@ -171,7 +174,7 @@ body { background: #061F3D; }
 .visual::before { width: 420px; height: 420px; right: -190px; bottom: -180px; }
 .visual::after { width: 300px; height: 300px; right: -130px; bottom: -120px; }
 .visual-top { position: relative; z-index: 1; display: flex; align-items: center; gap: 14px; }
-.visual .emblem { width: 56px; height: 56px; flex: 0 0 56px; border-color: rgba(255, 255, 255, 0.48); color: rgba(255, 255, 255, 0.66); font-size: 10px; }
+.visual .emblem { width: 56px; height: 56px; flex: 0 0 56px; }
 .visual .unit-name { color: #fff; }
 .visual .unit-sub { color: rgba(255, 255, 255, 0.58); }
 .visual-main { position: relative; z-index: 1; margin-top: 46px; }
@@ -228,7 +231,7 @@ input[type="text"]:focus, input[type="password"]:focus { border-color: var(--gov
 }
 @media (max-width: 520px) {
   .visual-top { gap: 10px; }
-  .visual .emblem { width: 46px; height: 46px; flex-basis: 46px; font-size: 9px; }
+  .visual .emblem { width: 46px; height: 46px; flex-basis: 46px; }
   .login { padding: 28px 20px 24px; }
   .login-head h2 { font-size: 20px; }
   .captcha-row { grid-template-columns: minmax(0, 1fr) 96px; }
@@ -331,7 +334,7 @@ function headerBar() {
   return `<header class="header-bar">
   <div class="header-inner">
     <div class="brand">
-      <div class="emblem" aria-label="单位标识占位">单位<br />标识</div>
+      <div class="emblem">${POLICE_BADGE}</div>
       <div>
         <div class="unit-name">${escapeHtml(config.brandUnit)}</div>
         <div class="unit-sub">${escapeHtml(config.brandUnitSub)}</div>
@@ -352,7 +355,7 @@ export function renderLogin({ csrf, username = '', error = '', background = '' }
   <main class="frame">
     <section class="visual" aria-label="平台信息">
       <div class="visual-top">
-        <div class="emblem" aria-label="单位标识占位">单位<br />标识</div>
+        <div class="emblem">${POLICE_BADGE}</div>
         <div>
           <div class="unit-name">${escapeHtml(config.brandUnit)}</div>
           <div class="unit-sub">${escapeHtml(config.brandUnitSub)}</div>

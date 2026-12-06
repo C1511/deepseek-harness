@@ -15,6 +15,7 @@ const PREFIX = '/assets/'
 /** 登记可下发的素材及其 Content-Type。 */
 const FILES = {
   'login_bg.mp4': 'video/mp4',
+  'police-badge.png': 'image/png',
 }
 
 const versions = new Map()
