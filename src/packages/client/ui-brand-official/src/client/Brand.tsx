@@ -22,16 +22,19 @@ export function 盅友BrandName() {
  * Render the 智能体平台 mark without an external asset, so it also works under
  * the `/u/<user>/` path prefix where an absolute public URL would 404.
  * @param props - Host-supplied mark presentation.
- * @returns the platform mark.
+ * @returns the platform mark: a police badge (shield, red field, gold star).
  */
 export function GovBrandMark({ size, className }: SidebarBrandMarkOwnerProps & { className?: string | undefined }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" className={className} aria-hidden="true" fill="none">
-      <rect x="1" y="1" width="30" height="30" rx="6" fill="currentColor" opacity="0.12" />
-      <path d="M8 9h7v7H8zM17 9h7v7h-7zM8 18h7v7H8z" fill="currentColor" opacity="0.9" />
-      <circle cx="23.5" cy="22.5" r="4.5" fill="currentColor" opacity="0.65" />
-      <path d="M15 12.5h2M12.5 17v2M12.5 21h6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" opacity="0.55" />
-    </svg>
+    <img
+      src={new URL('gov-mark-64.png', document.baseURI).href}
+      width={size}
+      height={size}
+      className={className}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+    />
   )
 }
 

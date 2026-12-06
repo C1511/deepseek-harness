@@ -5,7 +5,7 @@
   --dsh-boot-label-secondary: #61666b;
   --dsh-boot-label-tertiary: #81858c;
   --dsh-boot-border: rgb(0 0 0 / 10%);
-  --dsh-boot-brand: #0f1115;
+  --dsh-boot-brand: #0b3b6f;
 
   height: 100%;
   display: grid;
@@ -18,7 +18,7 @@
   --dsh-boot-label-secondary: #cfd3d6;
   --dsh-boot-label-tertiary: #adb2b8;
   --dsh-boot-border: rgb(255 255 255 / 12%);
-  --dsh-boot-brand: #f9fafb;
+  --dsh-boot-brand: #4c8bd6;
 }
 
 .card {
@@ -29,27 +29,28 @@
 }
 
 .wordmark {
-  font-size: 16px;
-  line-height: 24px;
+  font-size: 17px;
+  line-height: 26px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.14em;
   color: var(--dsw-alias-label-primary, var(--dsh-boot-label-primary));
 }
 
 .hint {
   font-size: 12px;
   line-height: 18px;
+  letter-spacing: 0.06em;
   color: var(--dsw-alias-label-tertiary, var(--dsh-boot-label-tertiary));
 }
 
 .spinner {
   position: relative;
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   corner-shape: round;
   border: 2px solid var(--dsw-alias-border-l2, var(--dsh-boot-border));
-  animation: spin 0.8s linear infinite;
+  animation: spin 1.05s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite;
 }
 
 .spinner::after {
@@ -66,8 +67,31 @@
   mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 0);
 }
 
+/* Expanding halo: makes the wait state visible without a second spinner. */
+.spinner::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 1px solid var(--dsw-alias-brand-primary, var(--dsh-boot-brand));
+  opacity: 0;
+  animation: ripple 1.9s ease-out infinite;
+}
+
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+
+@keyframes ripple {
+  0% { transform: scale(0.72); opacity: 0.35; }
+  70% { opacity: 0; }
+  100% { transform: scale(1.12); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner,
+  .spinner::before { animation: none; }
+  .spinner::before { opacity: 0; }
 }
 
 .failed {

@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
@@ -19,6 +19,28 @@ function escapeHtmlText(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+/**
+ * Government builds ship only the platform's own artwork. Vite copies every
+ * `public/` file into the output even when the rewritten HTML and manifest no
+ * longer reference it, so the upstream DeepSeek/盅友 brand files must be removed
+ * after the bundle is written.
+ */
+function govIconPrune(): Plugin {
+  const gov = process.env.DSH_CLIENT_BUILD_PROFILE === 'gov'
+  const upstream = [
+    'favicon.svg', 'favicon-dark.svg', 'apple-touch-icon.png',
+    'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', '盅友-mark.png',
+  ]
+  return {
+    name: 'dsh-gov-icon-prune',
+    apply: () => gov,
+    async closeBundle() {
+      const outDir = fileURLToPath(new URL('dist', import.meta.url))
+      await Promise.all(upstream.map(name => rm(resolve(outDir, name), { force: true })))
+    },
+  }
+}
+
 /** Project the public build identity into the initial HTML document and PWA manifest. */
 function clientDocumentTitle(): Plugin {
   const title = escapeHtmlText(process.env.DSH_CLIENT_TITLE ?? DEFAULT_CLIENT_TITLE)
@@ -36,9 +58,9 @@ function clientDocumentTitle(): Plugin {
           )
           .replace(
             /<link rel="apple-touch-icon"[^>]*>/u,
-            '<link rel="apple-touch-icon" href="gov-mark.svg" />',
+            '<link rel="apple-touch-icon" href="gov-mark-192.png" />',
           )
-          .replace(/\s*<link rel="icon"[^>]+>\s*/gu, '\n    <link rel="icon" type="image/svg+xml" href="gov-mark.svg" />\n')
+          .replace(/\s*<link rel="icon"[^>]+>\s*/gu, '\n    <link rel="icon" type="image/png" href="gov-mark-192.png" />\n')
       }
       if (!盅友) return titled
       return titled
@@ -59,8 +81,9 @@ function clientDocumentTitle(): Plugin {
         name: gov ? '警务智能体平台' : '盅友',
         short_name: gov ? '警务智能体平台' : '盅友',
         icons: [gov
-          ? { src: 'gov-mark.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }
-          : { src: '盅友-mark.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' }],
+          ? { src: 'gov-mark-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }
+          : { src: '盅友-mark.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' },
+        ...gov ? [{ src: 'gov-mark.png', sizes: '512x512', type: 'image/png', purpose: 'any' }] : []],
       }, null, 2)}\n`
     },
   }
@@ -207,7 +230,7 @@ export default defineConfig({
   // directory, and the served index resolves identically from the site root.
   base: './',
   plugins: [
-    rejectStandaloneServe(), clientDocumentTitle(), brandFontLicense(), katexWoff2Fonts(), react(), emitPreviewPage(),
+    rejectStandaloneServe(), clientDocumentTitle(), govIconPrune(), brandFontLicense(), katexWoff2Fonts(), react(), emitPreviewPage(),
     productWebBundleIsolation(src('../..'), src('.')),
   ],
   build: {

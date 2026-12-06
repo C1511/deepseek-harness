@@ -44,11 +44,14 @@ const govBrandName = process.env.DSH_CLIENT_TITLE ?? '警务智能体平台'
 /** Neutral platform mark used while the government brand slot is still mounting. */
 function GovFallbackMark({ size }: { size: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" fill="none">
-      <rect x="1" y="1" width="30" height="30" rx="6" fill="currentColor" opacity="0.12" />
-      <path d="M8 9h7v7H8zM17 9h7v7h-7zM8 18h7v7H8z" fill="currentColor" opacity="0.9" />
-      <circle cx="23.5" cy="22.5" r="4.5" fill="currentColor" opacity="0.65" />
-    </svg>
+    <img
+      src={new URL('gov-mark-64.png', document.baseURI).href}
+      width={size}
+      height={size}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+    />
   )
 }
 
