@@ -1,5 +1,8 @@
 /** Chat-owned locale namespace and dictionaries. */
 
+/** The government build must not carry upstream brand copy in the running indicator. */
+const isGov = process.env.DSH_CLIENT_BUILD_PROFILE === 'gov'
+
 /** Namespace for Chat target, node, statistics, and details copy. */
 export const NS = 'chat'
 
@@ -97,8 +100,8 @@ export const zh = {
   'chat.retryOlder': '重新加载',
   'chat.historyStart': '已到会话开头',
   'chat.toBottom': '回到底部',
-  'chat.deepDiving': '深度求索中',
-  'chat.deepDivingFor': '深度求索中，用时 {duration} ···',
+  'chat.deepDiving': isGov ? '思考中' : '深度求索中',
+  'chat.deepDivingFor': isGov ? '思考中，用时 {duration} ···' : '深度求索中，用时 {duration} ···',
   'chat.turnNavigation.label': '轮次导航',
   'chat.turnNavigation.jump': '跳转到第 {turn} 轮',
   'chat.turnNavigation.jumpLoad': '加载并跳转到第 {turn} 轮',

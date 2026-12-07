@@ -397,7 +397,7 @@ export class PlatformResources {
       '  disabled: false',
       '  config:',
       '    providerName: platform-shared',
-      '    includeDefaultRoots: false',
+      '    includeDefaultRoots: true',
       '    customSkillDirs:',
       `      - ${yamlString('/opt/dsh/shared/skills')}`,
       '    watch: true',
@@ -415,6 +415,28 @@ export class PlatformResources {
     this.agents.forEach((agent, index) => {
       lines.push(...this.#renderAgent(agent, index + 1))
     })
+    if (this.config.weknoraBaseUrl) {
+      // 插件随 DSH 镜像分发，凭据由 entrypoint 从 /run/secrets/weknora.key 导出，
+      // profile 只引用环境变量，不落明文 Key。
+      const knowledgeBaseIds = this.config.weknoraKnowledgeBaseIds
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean)
+      lines.push(
+        '- insert:',
+        '    - id: weknora',
+        '      name: "/opt/dsh/plugins/dsh-weknora/dist/index.js"',
+        '      config:',
+        `        baseUrl: ${yamlString(this.config.weknoraBaseUrl)}`,
+        '        apiKey: !!js process.env.WEKNORA_API_KEY',
+      )
+      if (this.config.weknoraTenantId) lines.push(`        tenantId: ${yamlString(this.config.weknoraTenantId)}`)
+      if (this.config.weknoraAgentId) lines.push(`        agentId: ${yamlString(this.config.weknoraAgentId)}`)
+      if (knowledgeBaseIds.length > 0) {
+        lines.push('        knowledgeBaseIds:')
+        for (const id of knowledgeBaseIds) lines.push(`          - ${yamlString(id)}`)
+      }
+    }
     return [BLOCK_BEGIN, ...lines, BLOCK_END, ''].join('\n')
   }
 

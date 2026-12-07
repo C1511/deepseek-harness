@@ -234,4 +234,5 @@ fi
 log "完成。访问 https://$PLATFORM_DOMAIN/"
 log "创建账号：docker exec -it dsh-portal node /app/scripts/userctl.mjs add <用户名> --display 姓名"
 log "账号增删后更新路由：bash multi-user/scripts/apply-routes.sh"
+log "平台运维手册（账号、模型 Key、技能发布、升级、排障）：multi-user/docs/运维手册.md"
 log "Nginx 运维手册（证书、升级、排障）：multi-user/nginx/README.md"

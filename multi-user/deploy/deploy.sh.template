@@ -37,6 +37,13 @@ HZ_VIBECODING_MODELS="glm-5.3-flash,glm-5.3"       # 模型 id，逗号分隔
 HZ_VIBECODING_DEFAULT_MODEL="glm-5.3-flash"
 VLLM_KEY="internal"                      # vLLM 无鉴权就保留 internal
 
+# WeKnora 知识库（可选）：BASE_URL 留空则不下发知识库配置，左栏“警用知识库”没有检索工具
+WEKNORA_BASE_URL=""                      # 例如 http://<weknora-host>:8080/api/v1
+WEKNORA_API_KEY=""                       # WeKnora API Key（X-API-Key）；首次部署写进 secrets/weknora.key
+WEKNORA_TENANT_ID=""                     # 平台级 Key 对应的工作空间 id（X-Tenant-ID）
+WEKNORA_KNOWLEDGE_BASE_IDS=""            # 可选，逗号分隔；留空 = 使用该凭据可见的全部知识库
+WEKNORA_AGENT_ID=""                      # 可选，填写后 weknora_ask 走 WeKnora 自定义 Agent
+
 CREATE_TEST_USER=${CREATE_TEST_USER:-1}  # 1=自动创建测试账号；更新镜像时由 update-images.sh 置 0
 TEST_USER="testuser"
 TEST_DISPLAY="测试账号"
@@ -87,6 +94,15 @@ fi
 chown "${DSH_RUN_UID:-1000}:${DSH_RUN_GID:-1000}" "$KEY_FILE" 2>/dev/null || true
 chmod 400 "$KEY_FILE"
 
+# 知识库密钥：填写了才写；更新时留空表示沿用已有文件
+WEKNORA_KEY_FILE="$DATA_ROOT/secrets/weknora.key"
+if [ -n "${WEKNORA_API_KEY:-}" ]; then
+  printf '%s' "$WEKNORA_API_KEY" > "$WEKNORA_KEY_FILE"
+  chown "${DSH_RUN_UID:-1000}:${DSH_RUN_GID:-1000}" "$WEKNORA_KEY_FILE" 2>/dev/null || true
+  chmod 400 "$WEKNORA_KEY_FILE"
+  log "已写入知识库密钥（$WEKNORA_KEY_FILE）"
+fi
+
 # ---------- TLS 证书 ----------
 # 证书首次部署后以 $DATA_ROOT/nginx/tls 为准，重跑不会覆盖；缺少证书时才准备来源路径上的证书
 if [ ! -r "$DATA_ROOT/nginx/tls/server.crt" ] || [ ! -r "$DATA_ROOT/nginx/tls/server.key" ]; then
@@ -116,6 +132,7 @@ export DSH_IMAGE DSH_DATA_ROOT="$DATA_ROOT" DSH_BACKUP_DIR="$BACKUP_DIR"
 export DSH_PORTAL_IMAGE DSH_PORTAL_IMAGE_TAR DSH_SLOT_MAX
 export DSH_NGINX_IMAGE DSH_NGINX_IMAGE_TAR
 export HZ_VIBECODING_BASE_URL HZ_VIBECODING_MODELS HZ_VIBECODING_DEFAULT_MODEL
+export WEKNORA_BASE_URL WEKNORA_TENANT_ID WEKNORA_AGENT_ID WEKNORA_KNOWLEDGE_BASE_IDS
 bash "$ROOT_DIR/deploy/install.sh"
 
 # ---------- 测试账号 ----------

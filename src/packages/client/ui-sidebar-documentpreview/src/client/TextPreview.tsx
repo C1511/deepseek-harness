@@ -102,7 +102,10 @@ export function TextPreview({
   const scrollportRef = useRef<HTMLElement | null>(null)
   const storedScrollTopRef = useRef(0)
   const [menuOpen, setMenuOpen] = useState(false)
-  const absolutePath = meta.value?.absolutePath ?? current?.complete?.absolutePath
+  // Metadata usually carries the canonical host path; when the resource service is
+  // unavailable the address still names an absolute file, and the download must stay usable.
+  const addressedAbsolutePath = file.path.startsWith('/') ? file.path : undefined
+  const absolutePath = meta.value?.absolutePath ?? current?.complete?.absolutePath ?? addressedAbsolutePath
   const displayPath = absolutePath ?? file.path
   // Contributions that hand the file to the Host wait for its Host path.
   const fileOwner = absolutePath === undefined ? undefined : { absolutePath }

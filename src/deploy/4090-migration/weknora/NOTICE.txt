@@ -1,0 +1,14 @@
+Vendored third-party DSH plugin: @wxg-prc-cpg/dsh-weknora
+
+- Version: 0.1.0
+- Source: https://github.com/Tencent/WeKnora/tree/main/packages/dsh-weknora
+- npm: https://registry.npmjs.org/@wxg-prc-cpg/dsh-weknora/-/dsh-weknora-0.1.0.tgz
+- Author: WeKnora (Tencent)
+- License: MIT
+- Contents: package.json, cordis.patch.yml, dist/ (unmodified build output)
+
+Why vendored: the platform ships an offline image and hides the DSH plugin manager,
+so this zero-runtime-dependency plugin is baked into the image at
+/opt/dsh/plugins/dsh-weknora and linked into the profile's node_modules at container
+start. Do not edit dist/; upgrade by replacing it with a newer published tarball and
+updating this file.

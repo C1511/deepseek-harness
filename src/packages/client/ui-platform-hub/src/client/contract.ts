@@ -103,6 +103,8 @@ export interface SkillCard {
   readonly provider?: string
   /** Extra routing guidance, when the author supplied it. */
   readonly whenToUse?: string
+  /** Absolute path of the skill's instruction file, when the provider supplied one. */
+  readonly path?: string
   /** Whether the same skill is also advertised to the model. */
   readonly modelInvocable: boolean
 }
@@ -133,6 +135,8 @@ export interface McpCenterInjected {
 export interface SkillsCenterInjected {
   /** The selected Session's human-invocable skills, or undefined when the read failed. */
   readonly loadSkills: (sessionId: SessionId) => Promise<readonly SkillCard[] | undefined>
+  /** Open one skill's instruction file in the right Sidebar preview. */
+  readonly openSkillFile: (sessionId: SessionId, path: string) => void
   /** Start a new Session from the empty state. */
   readonly startSession: () => void
 }

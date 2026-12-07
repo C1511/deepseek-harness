@@ -3,7 +3,8 @@
 # /opt/dsh/profile-base.yml；entrypoint 首次启动时按 HZ_VIBECODING_* 渲染。
 #
 # 与镜像模板的差异：
-# 1. 不配置 apiKeyEnv —— 内网 vLLM 不做鉴权，路由保持 keyless，前端不会弹“配置 API Key”。
+# 1. 路由通过 apiKeyEnv 引用平台统一密钥：entrypoint 把 /run/secrets/vllm.key 导出为
+#    HZ_VIBECODING_API_KEY，所有账号共用，登录后不需要手工填写密钥。
 # 2. 关闭 ui-settings-models 的首启 API Key 引导。
 - id: workspace-controller
   name: "@deepseek-ai/dsh-api-workspace-controller"
@@ -126,6 +127,14 @@
   disabled: true
 - id: ui-settings-plugin-inventory
   name: "@deepseek-ai/dsh-client-ui-settings-plugin-inventory"
+  disabled: true
+# 模型可见上下文去 DSH 化：系统提示不再自称 DeepSeek Harness，
+# 也不再注入实现 checkout 与 GUI URL 两段上下文。
+- id: system-prompt
+  config:
+    includeHarnessIdentity: false
+- id: harness-dev-context
+  name: "@deepseek-ai/dsh-harness-dev-context"
   disabled: true
 # 产品埋点依赖 deepseekAccount 服务；账号关闭后一并禁用，避免启动时 pending 警告。
 - id: product-analytics

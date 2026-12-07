@@ -1,0 +1,15 @@
+Vendored third-party browser polyfill: @oddbird/css-anchor-positioning
+
+- Version: 0.10.2
+- Source: https://github.com/oddbird/css-anchor-positioning
+- npm: https://registry.npmjs.org/@oddbird/css-anchor-positioning/-/css-anchor-positioning-0.10.2.tgz
+- Author: OddBird
+- License: BSD-3-Clause (see LICENSE)
+- Contents: dist/css-anchor-positioning-fn.js (unmodified build output) plus a
+  project bootstrap that loads it only when the engine lacks native support.
+
+Why vendored: the government deployment runs on intranet machines whose browser
+may predate CSS anchor positioning (Chromium 125). The Web shell emits this file
+and the bootstrap only for the `gov` client build; modern browsers never load the
+polyfill. Do not edit the vendored build; upgrade by replacing it with a newer
+published tarball and updating this file.

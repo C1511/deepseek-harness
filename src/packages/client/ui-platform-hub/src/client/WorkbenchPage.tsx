@@ -51,7 +51,10 @@ export function WorkbenchPage({ useSessions, startSession, openSession, openPane
     <HubPage
       title={t('workbench.title')}
       subtitle={t('workbench.subtitle')}
-      actions={<Button variant="primary" icon={<IconNewChatOutlineRegular size={16} />} onClick={startSession}>{t('workbench.newSession')}</Button>}
+      actions={<>
+        <Button variant="outline" onClick={() => { window.location.href = '/logout' }}>{t('workbench.logout')}</Button>
+        <Button variant="primary" icon={<IconNewChatOutlineRegular size={16} />} onClick={startSession}>{t('workbench.newSession')}</Button>
+      </>}
     >
       <SectionTitle text={t('workbench.modules')} />
       <div className={css.cardGrid}>

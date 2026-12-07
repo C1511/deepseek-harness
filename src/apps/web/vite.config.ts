@@ -58,6 +58,37 @@ function brandPublicAssets(): Plugin {
   }
 }
 
+/**
+ * Government builds may run on engines that predate CSS anchor positioning
+ * (Chromium < 125), which every menu and popover positions with. Emit the
+ * vendored polyfill and its bootstrap beside index.html for that profile only;
+ * the bootstrap re-checks native support, so a modern engine stays untouched.
+ */
+function anchorPolyfill(): Plugin {
+  const gov = process.env.DSH_CLIENT_BUILD_PROFILE === 'gov'
+  const files = ['bootstrap.js', 'css-anchor-positioning-fn.js']
+  return {
+    name: 'dsh-anchor-polyfill',
+    apply: () => gov,
+    async generateBundle() {
+      for (const name of files) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `anchor-polyfill/${name}`,
+          source: await readFile(src(`./anchor-polyfill/${name}`)),
+        })
+      }
+    },
+    transformIndexHtml() {
+      return [{
+        tag: 'script',
+        attrs: { type: 'module', src: './anchor-polyfill/bootstrap.js' },
+        injectTo: 'head-prepend',
+      }]
+    },
+  }
+}
+
 /** Project the public build identity into the initial HTML document and PWA manifest. */
 function clientDocumentTitle(): Plugin {
   const title = escapeHtmlText(process.env.DSH_CLIENT_TITLE ?? DEFAULT_CLIENT_TITLE)
@@ -227,7 +258,7 @@ export default defineConfig({
   // directory, and the served index resolves identically from the site root.
   base: './',
   plugins: [
-    rejectStandaloneServe(), clientDocumentTitle(), brandPublicAssets(), brandFontLicense(), katexWoff2Fonts(), react(), emitPreviewPage(),
+    rejectStandaloneServe(), clientDocumentTitle(), brandPublicAssets(), anchorPolyfill(), brandFontLicense(), katexWoff2Fonts(), react(), emitPreviewPage(),
     productWebBundleIsolation(src('../..'), src('.')),
   ],
   build: {

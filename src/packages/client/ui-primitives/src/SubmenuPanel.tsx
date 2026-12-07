@@ -1,4 +1,5 @@
 /** Portaled child menu presentation; interaction state belongs to useMenuSubmenu. */
+import { useEffect } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
@@ -6,6 +7,7 @@ import { menuHoverAllowed, type useMenuSubmenu } from './useMenuSubmenu.ts'
 import { menuIconColumns, MenuRow, renderMenuDecoration } from './MenuRow.tsx'
 import { IconChevronLeftOutlineRegular } from './icons/index.tsx'
 import { MenuSurface } from './MenuSurface.tsx'
+import { rerunAnchorPolyfill } from './anchor-polyfill.ts'
 import css from './Menu.module.css'
 
 /** Name the parent card anchor, and hide the child card until its layout is known. */
@@ -29,6 +31,10 @@ export function SubmenuPanel({ entry, submenu, compact, dense, contextual, backL
   afterSelection: () => void
 }) {
   const columns = menuIconColumns(entry.submenu, contextual)
+  useEffect(() => {
+    const frame = requestAnimationFrame(rerunAnchorPolyfill)
+    return () => { cancelAnimationFrame(frame) }
+  }, [])
   return createPortal(<MenuSurface ref={submenu.panelRef} compact={compact}
     className={clsx(css.submenu, css.scrollable, dense && css.denseList, compact && css.compactList)}
     style={anchors(submenu, submenu.hidden)}

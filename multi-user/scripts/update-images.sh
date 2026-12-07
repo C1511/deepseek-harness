@@ -98,7 +98,8 @@ if [ "$SKIP_DEPLOY" != "1" ]; then
     # （域名、数据目录、模型参数），用本次镜像再执行一次幂等的 install.sh。
     log "门户仍在使用 $portal_image，按 $DSH_PORTAL_IMAGE 重新安装门户与 Nginx"
     for name in PUBLIC_ORIGIN DSH_DATA_ROOT DSH_BACKUP_DIR DSH_SLOT_MAX \
-                HZ_VIBECODING_BASE_URL HZ_VIBECODING_MODELS HZ_VIBECODING_DEFAULT_MODEL; do
+                HZ_VIBECODING_BASE_URL HZ_VIBECODING_MODELS HZ_VIBECODING_DEFAULT_MODEL \
+                WEKNORA_BASE_URL WEKNORA_TENANT_ID WEKNORA_AGENT_ID WEKNORA_KNOWLEDGE_BASE_IDS; do
       value=$(env_of "$name")
       [ -z "$value" ] || export "$name=$value"
     done

@@ -45,8 +45,16 @@ if [ -z "${HZ_VIBECODING_API_KEY:-}" ]; then
   warn "未提供模型密钥（$KEY_FILE 或 HZ_VIBECODING_API_KEY），模型调用会失败"
 fi
 
+# === 2.1 知识库密钥（可选）===
+WEKNORA_KEY_FILE=${WEKNORA_API_KEY_FILE:-/run/secrets/weknora.key}
+if [ -z "${WEKNORA_API_KEY:-}" ] && [ -r "$WEKNORA_KEY_FILE" ]; then
+  WEKNORA_API_KEY=$(cat "$WEKNORA_KEY_FILE")
+  export WEKNORA_API_KEY
+fi
+
 # === 3. 首次生成 profile ===
 mkdir -p "$PROFILE_DIR"
+
 if [ ! -f "$PROFILE_FILE" ] || [ "${DSH_PROFILE_FORCE:-0}" = "1" ]; then
   if [ -r "$PROFILE_TEMPLATE" ] && [ -x /usr/local/bin/dsh-render-profile.py ]; then
     log "生成 profile: $PROFILE_FILE"

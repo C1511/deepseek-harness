@@ -23,6 +23,7 @@ export const zh = {
   'workbench.agents.desc': '查看平台已声明的智能体预设与默认项。',
   'workbench.knowledge.title': '警用知识库',
   'workbench.knowledge.desc': '基于知识库检索工具发起一次带检索提示的会话。',
+  'workbench.logout': '退出登录',
 
   'mcp.title': 'MCP 中心',
   'mcp.subtitle': '平台已接入的 MCP 服务器及其运行状态。',
@@ -63,6 +64,8 @@ export const zh = {
   'skills.modelInvocable': '模型可调用',
   'skills.humanOnly': '仅手动调用',
   'skills.whenToUseLine': '适用场景：{text}',
+  'skills.open': '打开 SKILL.md',
+  'skills.publish': '申请发布个人技能',
 
   'agents.title': '智能体中心',
   'agents.subtitle': '平台当前声明的智能体预设。',
@@ -75,7 +78,7 @@ export const zh = {
 
   'kb.title': '警用知识库',
   'kb.subtitle': '通过知识库检索工具，在会话中完成带来源的检索问答。',
-  'kb.intro': '输入问题后点击“开始检索”，平台会新建会话并预置 weknora_search 检索提示词。',
+  'kb.intro': '输入问题后点击“开始检索”，平台会新建会话并调用平台内置的 WeKnora 知识库插件（weknora_search）；知识库地址与凭据由管理员统一配置。',
   'kb.placeholder': '例如：电信网络诈骗案件的常见手法与取证要点',
   'kb.start': '开始检索',
   'kb.quickTitle': '常用检索',
@@ -85,8 +88,8 @@ export const zh = {
   'kb.quick.traffic': '道路交通事故责任认定要点',
   'kb.quick.evidence': '刑事案件证据收集与固定规范',
   'kb.hint': '检索结果由模型结合工具返回内容生成，请以出处原文为准。',
-  'kb.prompt': '请使用 weknora_search 工具在“警用知识库”中检索：{query}。请按要点整理检索结果，并标注来源与适用范围；未检索到依据时请直接说明。',
-  'kb.promptGeneric': '请使用 weknora_search 工具检索“警用知识库”，概览当前可用的知识范围与常见检索主题。',
+  'kb.prompt': '请使用 weknora_search 工具在“警用知识库”中检索：{query}。请按要点整理检索结果，并标注来源与适用范围；没有 weknora_search 工具或未检索到依据时，请直接说明。',
+  'kb.promptGeneric': '请使用 weknora_search 工具概览“警用知识库”当前可用的知识范围与常见检索主题；没有 weknora_search 工具时，请直接说明。',
 } as const
 
 /** Dictionary keys registered under the platformHub namespace. */
@@ -117,6 +120,7 @@ export const en = {
   'workbench.agents.desc': 'Read the agent presets this platform declares and its default.',
   'workbench.knowledge.title': 'Police knowledge base',
   'workbench.knowledge.desc': 'Start a session preloaded with a knowledge-base retrieval prompt.',
+  'workbench.logout': 'Sign out',
 
   'mcp.title': 'MCP center',
   'mcp.subtitle': 'MCP servers connected to this platform and their runtime status.',
@@ -157,6 +161,8 @@ export const en = {
   'skills.modelInvocable': 'Model-invocable',
   'skills.humanOnly': 'Manual only',
   'skills.whenToUseLine': 'When to use: {text}',
+  'skills.open': 'Open SKILL.md',
+  'skills.publish': 'Request a platform release',
 
   'agents.title': 'Agent center',
   'agents.subtitle': 'Agent presets this platform currently declares.',
@@ -169,7 +175,7 @@ export const en = {
 
   'kb.title': 'Police knowledge base',
   'kb.subtitle': 'Answer questions with cited sources through the knowledge-base retrieval tool.',
-  'kb.intro': 'Enter a question and choose “Start retrieval”: the platform starts a session whose draft already asks for a weknora_search lookup.',
+  'kb.intro': 'Enter a question and choose “Start retrieval”: the platform starts a session that calls the built-in WeKnora knowledge-base plugin (weknora_search); an administrator configures the endpoint and credential for every account.',
   'kb.placeholder': 'e.g. Common telecom-fraud methods and evidence collection points',
   'kb.start': 'Start retrieval',
   'kb.quickTitle': 'Common queries',
@@ -179,6 +185,6 @@ export const en = {
   'kb.quick.traffic': 'Key points of traffic-accident liability determination',
   'kb.quick.evidence': 'Rules for collecting and preserving criminal evidence',
   'kb.hint': 'Answers are generated from tool output; always verify against the cited source text.',
-  'kb.prompt': 'Use the weknora_search tool to search the police knowledge base for: {query}. Summarize the results as bullet points, and cite the source and applicable scope. If nothing is found, say so directly.',
-  'kb.promptGeneric': 'Use the weknora_search tool to search the police knowledge base and outline the knowledge currently available and the common search topics.',
+  'kb.prompt': 'Use the weknora_search tool to search the police knowledge base for: {query}. Summarize the results as bullet points, and cite the source and applicable scope. If the weknora_search tool is unavailable or nothing is found, say so directly.',
+  'kb.promptGeneric': 'Use the weknora_search tool to outline the knowledge currently available in the police knowledge base and the common search topics. If the weknora_search tool is unavailable, say so directly.',
 } satisfies Record<PlatformHubLocaleKey, string>
