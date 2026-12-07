@@ -101,20 +101,22 @@ function getWithHost(port, host, cookie) {
 }
 
 async function main() {
-  // 旧 profile 迁移：移除 apiKeyEnv，补充关闭首启引导，且保持幂等
-  const legacyProfile = [
+  // 旧 profile 迁移：补齐平台统一密钥引用、补充关闭首启引导，且保持幂等
+  const keylessProfile = [
     '- id: llm-pi-ai',
     '  config:',
     '    providers:',
     '      hz-vibecoding:',
-    '        apiKeyEnv: HZ_VIBECODING_API_KEY',
+    '        api: openai-completions',
     '        baseURL: http://example.invalid/v1',
     '',
   ].join('\n')
-  const migrated = migrateProfileText(legacyProfile)
-  assert(!/(^|\n)\s*apiKeyEnv:/.test(migrated.text), '迁移后仍残留 apiKeyEnv')
+  const migrated = migrateProfileText(keylessProfile)
+  assert(migrated.text.includes('\n        apiKeyEnv: HZ_VIBECODING_API_KEY\n'), '迁移后缺少统一密钥引用')
   assert(migrated.text.includes('credentialOnboarding: false'), '迁移后缺少关闭首启引导的配置')
   assert(migrateProfileText(migrated.text).changed === false, 'profile 迁移不是幂等的')
+  const rewritten = migrateProfileText(migrated.text)
+  assert(rewritten.text === migrated.text, '已包含 apiKeyEnv 的 profile 被改写')
 
   const dataRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'dsh-docker-e2e-'))
   await fsp.mkdir(path.join(dataRoot, 'secrets'), { recursive: true })
@@ -205,7 +207,7 @@ async function main() {
       const { stdout: mountedTemplate } = await run('docker', ['exec', container, 'cat', '/opt/dsh/profile-base.yml'])
       const templateHasKeyRef = /(^|\n)\s*apiKeyEnv:/.test(mountedTemplate)
       console.log(`${container} template-has-apiKeyEnv=${templateHasKeyRef}`)
-      assert(!templateHasKeyRef, `${container} 挂载的模板仍包含 apiKeyEnv 配置`)
+      assert(templateHasKeyRef, `${container} 挂载的模板缺少统一密钥引用`)
 
       const { stdout: logs, stderr: logErr } = await run('docker', ['logs', container])
       const text = `${logs}${logErr}`
@@ -216,7 +218,7 @@ async function main() {
       assert(profile.includes('baseURL: http://127.0.0.1:9/v1'), `${container} profile 的 baseURL 未渲染`)
       assert(profile.includes('documentsDirectory: /workspace'), `${container} profile 缺少 /workspace`)
       assert(profile.includes('- id: test-model'), `${container} profile 模型列表未渲染`)
-      assert(!/(^|\n)\s*apiKeyEnv:/.test(profile), `${container} profile 仍引用 apiKeyEnv`)
+      assert(profile.includes('apiKeyEnv: HZ_VIBECODING_API_KEY'), `${container} profile 缺少统一密钥引用`)
       assert(profile.includes('credentialOnboarding: false'), `${container} profile 未关闭 API Key 引导`)
     }
     console.log('容器日志与 profile 渲染校验通过')

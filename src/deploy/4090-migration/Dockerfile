@@ -35,9 +35,10 @@ RUN mkdir -p /opt/plugin-prewarm && cd /opt/plugin-prewarm \
 FROM node:26.13.1-bookworm-slim AS runtime
 # 重建产物(patch 生效时)需要 TS/vite 工具链;插件含原生模块时需要编译工具链。
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates bash git curl jq ripgrep python3 make g++ pkg-config procps openssh-client \
+      ca-certificates bash git curl jq ripgrep python3 python3-pip make g++ pkg-config procps openssh-client \
       fonts-dejavu-core fonts-liberation fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/* \
+    && pip3 install --no-cache-dir --break-system-packages python-docx python-pptx openpyxl \
     && npm install -g --silent pnpm@11.28.5
 COPY --from=build --chown=node:node /opt/dsh-src /opt/dsh-src
 COPY --from=build --chown=node:node /opt/pnpm-store /opt/pnpm-store
@@ -45,6 +46,9 @@ COPY --from=build --chown=node:node /opt/plugin-prewarm /opt/plugin-prewarm
 COPY --chown=node:node deploy/4090-migration/entrypoint.sh /usr/local/bin/dsh-entrypoint.sh
 COPY --chown=node:node deploy/4090-migration/render-profile.py /usr/local/bin/dsh-render-profile.py
 COPY --chown=node:node deploy/4090-migration/seed/profiles-web-cordis.patch.yml /opt/dsh/profile-base.yml
+# 第三方 WeKnora 知识库插件：内网离线镜像不开放插件市场，构建时烤进镜像；
+# profile 用绝对路径 insert 该入口文件（app-boot 会把绝对路径转成 file URL）。
+COPY --chown=node:node deploy/4090-migration/weknora /opt/dsh/plugins/dsh-weknora
 RUN mkdir -p /var/lib/dsh /workspace /opt/dsh/app-patch \
  && chmod +x /usr/local/bin/dsh-entrypoint.sh /usr/local/bin/dsh-render-profile.py \
  && chown -R node:node /var/lib/dsh /workspace /opt/dsh

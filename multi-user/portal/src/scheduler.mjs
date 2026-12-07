@@ -320,7 +320,7 @@ export class Scheduler {
     await fsp.mkdir(home, { recursive: true, mode: 0o700 })
     await fsp.mkdir(workspace, { recursive: true, mode: 0o700 })
 
-    // 旧 profile 迁移：去掉 apiKeyEnv，补充关闭首启 API Key 引导
+    // 旧 profile 迁移：补齐平台统一模型密钥的引用，并关闭首启 API Key 引导
     const profile = joinPath(home, 'profiles', 'web', 'cordis.patch.yml')
     try {
       if (await migrateProfileFile(profile)) {
@@ -335,12 +335,20 @@ export class Scheduler {
       if (err.code !== 'ENOENT') log.warn('迁移 profile 失败', { user: user.name, error: err.message })
     }
 
-    // 真实 Key 部署时确保容器用户可读；无 Key 时模板本身不再引用 apiKeyEnv
+    // 平台统一模型密钥：容器以 uid 1000 运行，必须确保可读
     try {
       await fsp.chown(this.config.vllmKeyFile, this.config.dshUid, this.config.dshGid)
       await fsp.chmod(this.config.vllmKeyFile, 0o400)
     } catch {
       /* 文件不存在或平台不支持 chown，忽略 */
+    }
+
+    // 知识库密钥可选：未配置时容器里没有该文件，profile 也不会引用
+    try {
+      await fsp.chown(this.config.weknoraKeyFile, this.config.dshUid, this.config.dshGid)
+      await fsp.chmod(this.config.weknoraKeyFile, 0o400)
+    } catch {
+      /* 未配置知识库密钥，忽略 */
     }
 
     for (const dir of [base, home, workspace]) {
@@ -373,6 +381,12 @@ export class Scheduler {
       binds.push(`${this.config.vllmKeyFile}:/run/secrets/vllm.key:ro`)
     } catch {
       log.warn('未找到模型密钥文件，容器将不会挂载 /run/secrets/vllm.key', { file: this.config.vllmKeyFile })
+    }
+    try {
+      await fsp.access(this.config.weknoraKeyFile)
+      binds.push(`${this.config.weknoraKeyFile}:/run/secrets/weknora.key:ro`)
+    } catch {
+      /* 未配置知识库密钥：不挂载，WeKnora 工具按无鉴权方式访问 */
     }
 
     const env = [

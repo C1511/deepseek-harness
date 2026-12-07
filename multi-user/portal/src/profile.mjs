@@ -4,7 +4,11 @@
  * 多用户场景下，每个用户的 $DSH_HOME/profiles/web/cordis.patch.yml 由 DSH 容器
  * entrypoint 首次启动时从模板生成。门户负责：
  *   1. 维护平台模板（平台共享资源区块由 platform.mjs 渲染）；
- *   2. 在容器启动前迁移旧 profile：去掉 apiKeyEnv、补充关闭首启 API Key 引导的行。
+ *   2. 在容器启动前迁移旧 profile：补齐平台统一模型密钥的引用、关闭首启 API Key 引导。
+ *
+ * 平台所有账号共用 $DSH_DATA_ROOT/secrets/vllm.key：DSH entrypoint 把它导出成
+ * HZ_VIBECODING_API_KEY，profile 里的 apiKeyEnv 引用同一个变量，因此账号登录后
+ * 不需要再手工填写密钥。
  */
 import { promises as fsp } from 'node:fs'
 
@@ -48,15 +52,60 @@ const EXTRA_BLOCKS = [
   disabled: true
 `,
   },
+  {
+    id: 'system-prompt',
+    block: `
+- id: system-prompt
+  config:
+    includeHarnessIdentity: false
+`,
+  },
+  {
+    id: 'harness-dev-context',
+    block: `
+- id: harness-dev-context
+  name: "@deepseek-ai/dsh-harness-dev-context"
+  disabled: true
+`,
+  },
 ]
 
-/** 去掉旧模板里的 apiKeyEnv，并确保关闭首启引导；返回是否发生变化。 */
+/** 平台统一模型密钥在 profile 中的引用写法。 */
+const API_KEY_LINE = 'apiKeyEnv: HZ_VIBECODING_API_KEY'
+
+/**
+ * 让 profile 的 hz-vibecoding 路由引用平台统一密钥。
+ *
+ * 只在路由缺少 apiKeyEnv 时插入，已有其他引用（包括用户自己改过的）保持原样，
+ * 保证重复执行不改变文件内容。
+ */
+function ensureApiKeyEnv(text) {
+  const lines = text.split('\n')
+  for (let index = 0; index < lines.length; index += 1) {
+    const header = /^([ \t]*)hz-vibecoding:[ \t]*$/.exec(lines[index])
+    if (!header) continue
+    const providerIndent = header[1].length
+    for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
+      const line = lines[cursor]
+      if (line.trim() === '') continue
+      const indent = line.length - line.trimStart().length
+      if (indent <= providerIndent) break
+      if (/^[ \t]*apiKeyEnv:[ \t]*\S/.test(line)) return { text, changed: false }
+    }
+    lines.splice(index + 1, 0, `${header[1]}  ${API_KEY_LINE}`)
+    return { text: lines.join('\n'), changed: true }
+  }
+  return { text, changed: false }
+}
+
+/** 补齐统一密钥引用并确保关闭首启引导；返回是否发生变化。 */
 export function migrateProfileText(text) {
   let next = text
   let changed = false
 
-  if (/^[ \t]*apiKeyEnv:\s*HZ_VIBECODING_API_KEY\s*$/m.test(next)) {
-    next = next.replace(/^[ \t]*apiKeyEnv:\s*HZ_VIBECODING_API_KEY\s*\r?\n?/gm, '')
+  const keyed = ensureApiKeyEnv(next)
+  if (keyed.changed) {
+    next = keyed.text
     changed = true
   }
 
