@@ -26,7 +26,7 @@ const INITIAL: CatalogState = { status: 'loading', skills: [] }
  * @param props - Session catalog, catalog reader, and localized copy.
  * @returns the Session picker above the skill rows.
  */
-export function SkillsCenterPage({ useSessions, loadSkills, startSession, t }: SkillsCenterPageProps) {
+export function SkillsCenterPage({ useSessions, loadSkills, openSkillFile, startSession, t }: SkillsCenterPageProps) {
   const sessions = useSessions(state => state)
   const options = sessions.ids
     .flatMap(id => (sessions.byId[id] === undefined ? [] : [sessions.byId[id]]))
@@ -47,19 +47,24 @@ export function SkillsCenterPage({ useSessions, loadSkills, startSession, t }: S
     })
     return () => { cancelled = true }
   }, [activeId, loadSkills])
+  const publish = (): void => { window.location.href = '/_dsh/publish' }
   if (options.length === 0) {
     return (
       <HubPage
         title={t('skills.title')}
         subtitle={t('skills.subtitle')}
-        actions={<Button variant="primary" onClick={startSession}>{t('skills.startSession')}</Button>}
+        actions={<>
+          <Button variant="outline" onClick={publish}>{t('skills.publish')}</Button>
+          <Button variant="primary" onClick={startSession}>{t('skills.startSession')}</Button>
+        </>}
       >
         <p className={css.notice}>{t('skills.noSession')}</p>
       </HubPage>
     )
   }
   return (
-    <HubPage title={t('skills.title')} subtitle={t('skills.subtitle')}>
+    <HubPage title={t('skills.title')} subtitle={t('skills.subtitle')}
+      actions={<Button variant="outline" onClick={publish}>{t('skills.publish')}</Button>}>
       <label className={css.sessionPicker}>
         <span>{t('skills.session')}</span>
         <select
@@ -77,23 +82,30 @@ export function SkillsCenterPage({ useSessions, loadSkills, startSession, t }: S
       {catalog.status === 'ready' && catalog.skills.length === 0 && <p className={css.notice}>{t('skills.empty')}</p>}
       {catalog.skills.length > 0 && (
         <div className={css.list}>
-          {catalog.skills.map(skill => (
-            <div key={skill.name} className={css.listRow}>
-              <div className={css.rowMain}>
-                <span className={css.rowTitle}>
-                  {skill.name}
-                  {skill.provider !== undefined && <span className={css.badge}>{skill.provider}</span>}
-                  <span className={css.badge}>
-                    {skill.modelInvocable ? t('skills.modelInvocable') : t('skills.humanOnly')}
+          {catalog.skills.map(skill => {
+            const path = skill.path
+            const session = activeId
+            return (
+              <div key={skill.name} className={css.listRow}>
+                <div className={css.rowMain}>
+                  <span className={css.rowTitle}>
+                    {skill.name}
+                    {skill.provider !== undefined && <span className={css.badge}>{skill.provider}</span>}
+                    <span className={css.badge}>
+                      {skill.modelInvocable ? t('skills.modelInvocable') : t('skills.humanOnly')}
+                    </span>
                   </span>
-                </span>
-                <span className={css.rowBody}>{skill.description}</span>
-                {skill.whenToUse !== undefined && (
-                  <span className={css.rowMeta}>{t('skills.whenToUseLine', { text: skill.whenToUse })}</span>
+                  <span className={css.rowBody}>{skill.description}</span>
+                  {skill.whenToUse !== undefined && (
+                    <span className={css.rowMeta}>{t('skills.whenToUseLine', { text: skill.whenToUse })}</span>
+                  )}
+                </div>
+                {path !== undefined && session !== undefined && (
+                  <Button variant="outline" onClick={() => { openSkillFile(session, path) }}>{t('skills.open')}</Button>
                 )}
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </HubPage>

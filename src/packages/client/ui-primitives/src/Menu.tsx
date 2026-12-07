@@ -7,6 +7,7 @@ import { MenuRow, menuIconColumns, renderMenuDecoration } from './MenuRow.tsx'
 import { SubmenuPanel } from './SubmenuPanel.tsx'
 import { usePointerGrace } from './pointer-grace.ts'
 import { isBehindModal } from './useModalLayer.ts'
+import { rerunAnchorPolyfill } from './anchor-polyfill.ts'
 import { observeComposition } from './keyboard-composition.ts'
 import { focusWithoutRing } from './focus.ts'
 import { MenuSurface } from './MenuSurface.tsx'
@@ -282,6 +283,12 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
     element.style.setProperty('anchor-name', anchorName)
     return () => { element.style.setProperty('anchor-name', previous, priority) }
   })
+  // Engines without native anchor positioning need a re-run once this portal exists.
+  useEffect(() => {
+    if (!open || exiting !== undefined) return
+    const frame = requestAnimationFrame(rerunAnchorPolyfill)
+    return () => { cancelAnimationFrame(frame) }
+  }, [open, exiting])
   useEffect(() => {
     if (!open || !portal || exiting !== undefined) return
     const currentAnchor = (): HTMLElement | null => returnFocus?.() ?? (anchorRef === undefined ? rootRef.current : anchorRef.current)
