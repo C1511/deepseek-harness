@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates git python3 make g++ pkg-config \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g --silent pnpm@11.28.5
-WORKDIR /opt/dsh-src
+WORKDIR /opt/platform-src
 COPY . .
 # 盅友 客户端构建档:与本地 8082 实例一致(版本与 commit 取自本地进程环境实测值)
 # pnpm 11 不识别 npm_config_store_dir 环境变量,必须写入全局配置才会改变 store 位置。
@@ -23,6 +23,9 @@ RUN pnpm config set store-dir /opt/pnpm-store --global \
 # 构建机仅 2 核内存小:串行构建压低峰值内存
 RUN pnpm install --frozen-lockfile \
  && ./node_modules/.bin/tsx scripts/build.ts --scope artifacts --serial
+# 源码树只读在这里定稿：运行段直接 COPY 继承权限。若把 chmod 放在运行段，
+# 会额外生成一层约 3GB 的全量拷贝（压缩后约 900MB），白白撑大镜像与发布包。
+RUN chmod -R a-w /opt/platform-src
 # 可选:把额外第三方插件预拉进 store,使内网 pnpm add 能离线命中。
 # 用法: docker build --build-arg DSH_OFFLINE_PLUGINS="pkg-a@1.2.3 pkg-b"
 ARG DSH_OFFLINE_PLUGINS=""
@@ -40,7 +43,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && pip3 install --no-cache-dir --break-system-packages python-docx python-pptx openpyxl \
     && npm install -g --silent pnpm@11.28.5
-COPY --from=build --chown=node:node /opt/dsh-src /opt/dsh-src
+COPY --from=build --chown=node:node /opt/platform-src /opt/platform-src
+# 源码树只读：模型的工作目录不应是可写的程序目录，个人技能/产物必须写工作区。
+# 只读权限在 build 段已经定稿，COPY 会原样继承，这里不再重复 chmod。
 COPY --from=build --chown=node:node /opt/pnpm-store /opt/pnpm-store
 COPY --from=build --chown=node:node /opt/plugin-prewarm /opt/plugin-prewarm
 COPY --chown=node:node deploy/4090-migration/entrypoint.sh /usr/local/bin/dsh-entrypoint.sh
@@ -74,7 +79,7 @@ ENV DSH_HOME=/var/lib/dsh \
     DSH_STORE_SEED=0 \
     NODE_OPTIONS=--max-old-space-size=2048
 USER node
-WORKDIR /opt/dsh-src
+WORKDIR /opt/platform-src
 EXPOSE 8082
 # 入口脚本：解析容器 IP -> 注入模型 Key -> 首次渲染 profile -> 可选补丁 -> 启动 DSH。
 # 未传命令时启动 dsh web；docker run <镜像> <命令> 仍可直接执行命令。

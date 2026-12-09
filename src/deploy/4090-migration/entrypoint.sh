@@ -11,13 +11,13 @@
 # 兼容：docker run <镜像> <命令> 时直接执行命令，不启动 DSH。
 set -euo pipefail
 
-DSH_SRC=/opt/dsh-src
+DSH_SRC=/opt/platform-src
 DSH_HOME=${DSH_HOME:-/var/lib/dsh}
 PROFILE_DIR="$DSH_HOME/profiles/web"
 PROFILE_FILE="$PROFILE_DIR/cordis.patch.yml"
 PROFILE_TEMPLATE=/opt/dsh/profile-base.yml
 PATCH_DIR=/opt/dsh/app-patch
-PATCH_STAMP="$DSH_SRC/.app-patch.applied"
+PATCH_STAMP="$DSH_HOME/.app-patch.applied"
 RUNTIME_STORE="$DSH_HOME/pnpm-store"
 SHARED_STORE=/opt/pnpm-shared
 
@@ -43,13 +43,6 @@ if [ -z "${HZ_VIBECODING_API_KEY:-}" ] && [ -r "$KEY_FILE" ]; then
 fi
 if [ -z "${HZ_VIBECODING_API_KEY:-}" ]; then
   warn "未提供模型密钥（$KEY_FILE 或 HZ_VIBECODING_API_KEY），模型调用会失败"
-fi
-
-# === 2.1 知识库密钥（可选）===
-WEKNORA_KEY_FILE=${WEKNORA_API_KEY_FILE:-/run/secrets/weknora.key}
-if [ -z "${WEKNORA_API_KEY:-}" ] && [ -r "$WEKNORA_KEY_FILE" ]; then
-  WEKNORA_API_KEY=$(cat "$WEKNORA_KEY_FILE")
-  export WEKNORA_API_KEY
 fi
 
 # === 3. 首次生成 profile ===
@@ -83,6 +76,10 @@ fi
 
 # === 5. 运行期补丁（默认关闭；补丁应在构建期烤入） ===
 if [ "${DSH_PATCH_ENABLED:-0}" = "1" ] && [ -d "$PATCH_DIR" ] && [ -n "$(ls -A "$PATCH_DIR" 2>/dev/null || true)" ]; then
+  if [ ! -w "$DSH_SRC" ]; then
+    warn "源码树 $DSH_SRC 只读，无法应用运行期补丁；请在构建期把补丁烤进镜像，或临时 chmod -R u+w"
+    exit 1
+  fi
   patch_sum=$(find "$PATCH_DIR" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
   applied_sum=$(cat "$PATCH_STAMP" 2>/dev/null || true)
   if [ "$patch_sum" != "$applied_sum" ]; then
@@ -95,7 +92,25 @@ if [ "${DSH_PATCH_ENABLED:-0}" = "1" ] && [ -d "$PATCH_DIR" ] && [ -n "$(ls -A "
   fi
 fi
 
+# === 5.1 工作区目录去品牌化迁移 ===
+# 旧版本把首次工作区放在 <Documents>/deepseek-harness/default-workspace。
+# 迁移后保留旧路径的兼容链接，使注册表里已存的绝对路径继续可用。
+LEGACY_WS=/workspace/deepseek-harness
+NEW_WS=/workspace/platform
+if [ -d "$LEGACY_WS" ] && [ ! -e "$NEW_WS" ]; then
+  if mv "$LEGACY_WS" "$NEW_WS" 2>/dev/null; then
+    ln -s platform "$LEGACY_WS" 2>/dev/null || warn "无法为旧工作区路径建立兼容链接"
+    log "工作区目录已迁移：$LEGACY_WS -> $NEW_WS"
+  else
+    warn "工作区目录迁移失败，继续使用旧路径"
+  fi
+fi
+
 # === 6. 启动 ===
+# 工作区挂载点优先作为进程工作目录：源码树只读，模型不应在其下创建文件。
+if [ -d /workspace ] && [ -w /workspace ]; then
+  cd /workspace
+fi
 if [ "$#" -gt 0 ]; then
   exec "$@"
 fi
