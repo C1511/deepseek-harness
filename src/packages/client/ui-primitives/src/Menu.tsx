@@ -285,6 +285,10 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
     // Chromium below 120 leaves no CSSOM declaration for this property, so the
     // anchor polyfill reads the mirrored attribute instead.
     element.setAttribute('data-dsh-anchor-name', anchorName)
+    // Mirror the name now: the polyfill must not depend on observing this
+    // attribute write to learn which element the popup points at.
+    const mirrorHook = (globalThis as { __dshAnchorMirror?: (target: Element) => void }).__dshAnchorMirror
+    mirrorHook?.(element)
     return () => {
       element.style.setProperty('anchor-name', previous, priority)
       if (previousMirror === null) element.removeAttribute('data-dsh-anchor-name')

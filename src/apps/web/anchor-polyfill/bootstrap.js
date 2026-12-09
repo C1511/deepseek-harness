@@ -263,6 +263,13 @@ if (!supported) {
     attributeFilter: ['class', 'style', 'data-dsh-anchor-name', 'data-dsh-anchor-position'],
   })
 
+  // Components that publish an anchor name after mount call this directly. The
+  // observer normally catches the attribute write, but a popup must not depend
+  // on attribute observation to position.
+  globalThis.__dshAnchorMirror = (element) => {
+    if (mirror(element)) schedule()
+  }
+
   // Menu code calls this after a popup mounts; the mirror has already run for
   // that subtree, so one more polyfill pass is all that is missing.
   globalThis.__dshAnchorPolyfill = () => { void run() }
