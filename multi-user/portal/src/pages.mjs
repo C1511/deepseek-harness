@@ -851,6 +851,9 @@ ${headerBar()}
       <div class="form-msg" role="alert" aria-live="polite">${escapeHtml(error)}</div>
       <button class="btn btn-primary" type="submit" style="width:100%;letter-spacing:5px">确认修改</button>
     </form>
+    <div class="actions" style="margin-top:16px;justify-content:flex-start">
+      <a class="btn btn-ghost" href="/logout">退出登录 / 切换账号</a>
+    </div>
     <p class="meta">当前用户：<code>${escapeHtml(display)}</code></p>
   </section>
 </main>
