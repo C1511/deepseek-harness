@@ -60,6 +60,9 @@ EOF
   exit 1
 fi
 
+# 旧 deploy.sh 只保留参数值，配置结构以本次包内模板为准，避免新配置项静默缺失。
+bash "$ROOT/multi-user/scripts/migrate-deploy-conf.sh" "$DEPLOY"
+
 if docker inspect dsh-portal >/dev/null 2>&1; then
   log "检测到已有部署，执行更新"
   export DIST_DIR="$IMAGE_DIR"
