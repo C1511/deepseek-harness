@@ -221,6 +221,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'agentPresets/list': 'owner-only', // owner agent presets
   'agentPresets/read': 'owner-only', // owner agent presets
   'agentPresets/select': 'owner-only', // owner agent presets
+  'skills/read': 'owner-only', // owner skill preview; the request names no Session, so no share offers it
   'agentTeams/setEnabled': 'owner-only', // owner Team mode
   'schedule/catalog': 'owner-only', // owner schedules
   'schedule/create': 'owner-only', // owner schedules
