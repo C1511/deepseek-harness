@@ -8,6 +8,7 @@ import { SubmenuPanel } from './SubmenuPanel.tsx'
 import { usePointerGrace } from './pointer-grace.ts'
 import { isBehindModal } from './useModalLayer.ts'
 import { rerunAnchorPolyfill } from './anchor-polyfill.ts'
+import { isLegacyAnchorEngine, trackFixedPlacement } from './position-fallback.ts'
 import { observeComposition } from './keyboard-composition.ts'
 import { focusWithoutRing } from './focus.ts'
 import { MenuSurface } from './MenuSurface.tsx'
@@ -307,6 +308,18 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
       clearTimeout(late)
     }
   }, [open, positioned, exiting])
+  // Engines without native anchor positioning place the portalled card here:
+  // the polyfill resolves plain `anchor()` lengths but drops the card's
+  // `position-try-fallbacks`, which leaves it on the window fallback. The inline
+  // offsets outrank those rules; a native engine keeps the pure-CSS placement.
+  useLayoutEffect(() => {
+    if (!open || !positioned || !portal || exiting !== undefined || !isLegacyAnchorEngine()) return
+    const card = listRef.current
+    if (card === null) return
+    return trackFixedPlacement(card, () => anchorRef?.current ?? rootRef.current, {
+      side, align, matchWidth: minWidthFromAnchor,
+    })
+  }, [open, positioned, portal, exiting, side, align, minWidthFromAnchor, anchorRef])
   useEffect(() => {
     if (!open || !portal || exiting !== undefined) return
     const currentAnchor = (): HTMLElement | null => returnFocus?.() ?? (anchorRef === undefined ? rootRef.current : anchorRef.current)

@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject, SyntheticEvent } from 'react'
 import type { MenuEntry, MenuItem } from './Menu.tsx'
 import { submenuNeedsPage } from './menu-submenu-position.ts'
+import { isLegacyAnchorEngine, trackFixedPlacement } from './position-fallback.ts'
 import { usePointerGrace } from './pointer-grace.ts'
 
 /** Whether a pointer event can request hover interactions.
@@ -99,6 +100,25 @@ export function useMenuSubmenu(options: {
       observer.disconnect()
     }
   }, [visible, entry, trigger, listRef])
+  // Engines without native anchor positioning place the child card here: the
+  // polyfill drops the `@position-try` fallbacks, which would leave a side card
+  // on the window fallback and a page card away from its parent. A side card
+  // takes the active row's top edge and the parent card's inline edges; a page
+  // card takes the parent card's whole box.
+  useLayoutEffect(() => {
+    if (!isLegacyAnchorEngine() || !open || entry === undefined) return
+    const panel = panelRef.current
+    if (panel === null) return
+    return trackFixedPlacement(panel, () => listRef.current, page ? { cover: true, matchWidth: true } : {
+      side: 'right',
+      align: 'start',
+      offsetTop: () => {
+        const parent = listRef.current
+        const row = trigger
+        return parent === null || row === null ? 0 : row.getBoundingClientRect().top - parent.getBoundingClientRect().top
+      },
+    })
+  }, [open, entry, page, trigger, listRef])
   const focusFirstChild = (): void => {
     const panel = panelRef.current
     const first = panel?.querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled):not([data-menu-back])')
