@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+﻿# syntax=docker/dockerfile:1
 # 盅友 fork 离线部署镜像 —— 在 txcloude (linux/amd64, 有外网) 原生构建。
 # Build 阶段:安装全部锁定依赖并为 Linux 编译原生模块,产出 lib/ 与 Web 前端构建产物。
 #            同时把 pnpm store 固定到 /opt/pnpm-store,随镜像分发,供内网离线安装插件。
@@ -16,7 +16,7 @@ COPY . .
 # 固定到 /opt/pnpm-store,安装结束后即可整目录拷进 runtime。
 ENV DSH_BUILD_CLIENT_PROFILE=gov \
     DSH_CLIENT_VERSION=0.2.2-rc.4 \
-    DSH_CLIENT_COMMIT_HASH=c7e7f66 \
+    DSH_CLIENT_COMMIT_HASH=7ccdb7be \
     NODE_OPTIONS=--max-old-space-size=4096
 RUN pnpm config set store-dir /opt/pnpm-store --global \
  && pnpm store path
@@ -64,7 +64,7 @@ RUN mkdir -p /home/node/.config/pnpm && chown -R node:node /home/node/.config
 # 放在 COPY 之后,改动这里不会让上面上千 MB 的 COPY 层缓存失效。
 ENV DSH_BUILD_CLIENT_PROFILE=gov \
     DSH_CLIENT_VERSION=0.2.2-rc.4 \
-    DSH_CLIENT_COMMIT_HASH=c7e7f66
+    DSH_CLIENT_COMMIT_HASH=7ccdb7be
 # pnpm 11 只认配置文件里的 store-dir,环境变量 npm_config_store_dir 已失效。
 # 这里为 node 用户写好全局配置,指向入口脚本播种的持久目录;该目录随数据卷保留,
 # 内网新装的插件依赖不会因容器重建而丢失。
