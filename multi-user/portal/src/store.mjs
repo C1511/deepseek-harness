@@ -10,6 +10,7 @@ import log from './log.mjs'
 const USERS_VERSION = 1
 const SESSIONS_VERSION = 1
 const WEKNORA_VERSION = 1
+const PRESENTATION_VERSION = 1
 const SESSIONS_FLUSH_MS = 1_000
 
 async function readJSON(file, fallback) {
@@ -57,6 +58,8 @@ export class Store {
     this.settings = {}
     /** 每个账号自己的警用知识库配置，键为账号名。 */
     this.weknora = {}
+    /** 展示名/描述覆盖：users 按账号、platform 为管理员全局覆盖，均按 kind + 原名分组。 */
+    this.presentation = { users: {}, platform: {} }
     this.secret = null
     this.adminToken = null
 
@@ -64,6 +67,7 @@ export class Store {
     this.sessionsFile = path.join(config.gatewayDir, 'sessions.json')
     this.settingsFile = path.join(config.gatewayDir, 'settings.json')
     this.weknoraFile = path.join(config.gatewayDir, 'weknora.json')
+    this.presentationFile = path.join(config.gatewayDir, 'presentation.json')
     this.auditFile = path.join(config.gatewayDir, 'audit.jsonl')
     this.secretFile = path.join(config.gatewayDir, 'secret')
     this.adminTokenFile = path.join(config.gatewayDir, 'admin.token')
@@ -72,6 +76,7 @@ export class Store {
     this.sessionsWrite = Promise.resolve()
     this.settingsWrite = Promise.resolve()
     this.weknoraWrite = Promise.resolve()
+    this.presentationWrite = Promise.resolve()
     this.auditWrite = Promise.resolve()
     this.sessionsFlushTimer = null
   }
@@ -102,6 +107,9 @@ export class Store {
 
     const weknoraDoc = await readJSON(this.weknoraFile, { version: WEKNORA_VERSION, users: {} })
     this.weknora = normalizeWeKnoraUsers(weknoraDoc.users)
+
+    const presentationDoc = await readJSON(this.presentationFile, { version: PRESENTATION_VERSION, users: {}, platform: {} })
+    this.presentation = normalizePresentationDocument(presentationDoc)
 
     const repaired = this.#repairSlots()
     if (repaired) await this.saveUsers()
@@ -287,6 +295,7 @@ export class Store {
     await this.sessionsWrite
     await this.settingsWrite
     await this.weknoraWrite
+    await this.presentationWrite
     await this.#flushSessions()
     await this.auditWrite
   }
@@ -324,8 +333,70 @@ export class Store {
     return this.weknoraWrite
   }
 
-  // ---------------- 设置 ----------------
+  // ---------------- 展示名/描述覆盖 ----------------
 
+  /**
+   * 读取某范围的展示覆盖。
+   * @param {'platform'|string} scope - `platform` 为全局，其它值为账号名。
+   * @returns {{skill: object, mcp: object, agent: object}} 按 kind 分组的覆盖表。
+   */
+  getPresentation(scope) {
+    const name = String(scope).toLowerCase()
+    const group = scope === 'platform' ? this.presentation.platform : this.presentation.users[name] ?? {}
+    return { skill: group.skill ?? {}, mcp: group.mcp ?? {}, agent: group.agent ?? {} }
+  }
+
+  /**
+   * 读取一条展示覆盖，账号覆盖优先于全局。
+   * @param {'skill'|'mcp'|'agent'} kind - 对象类型。
+   * @param {string} key - 对象原名。
+   * @param {string} [user] - 账号名；省略时只读全局。
+   * @returns {{displayName?: string, description?: string}|null} 合并后的覆盖。
+   */
+  presentationOf(kind, key, user) {
+    const own = user === undefined ? null : this.getPresentation(user)[kind]?.[key] ?? null
+    const platform = this.getPresentation('platform')[kind]?.[key] ?? null
+    const merged = { ...(platform ?? {}), ...(own ?? {}) }
+    return Object.keys(merged).length === 0 ? null : merged
+  }
+
+  /**
+   * 保存或清除一条展示覆盖；两个字段都为空表示删除。
+   * @param {{scope: 'platform'|string, kind: 'skill'|'mcp'|'agent', key: string, displayName?: string, description?: string}} input - 覆盖内容。
+   * @returns {Promise<object|null>} 保存后的条目。
+   */
+  async setPresentation(input) {
+    const name = String(input.scope ?? '').toLowerCase()
+    const scope = name === 'platform' ? 'platform' : name
+    const group = scope === 'platform' ? this.presentation.platform : (this.presentation.users[scope] ??= {})
+    const bucket = (group[input.kind] ??= {})
+    const entry = {}
+    if (typeof input.displayName === 'string' && input.displayName !== '') entry.displayName = input.displayName
+    if (typeof input.description === 'string' && input.description !== '') entry.description = input.description
+    if (Object.keys(entry).length === 0) delete bucket[input.key]
+    else bucket[input.key] = entry
+    if (scope !== 'platform') {
+      const kinds = ['skill', 'mcp', 'agent'].map(kind => Object.keys(group[kind] ?? {}).length)
+      if (kinds.every(count => count === 0)) delete this.presentation.users[scope]
+    }
+    await this.#flushPresentation()
+    return this.presentationOf(input.kind, input.key, scope === 'platform' ? undefined : scope)
+  }
+
+  #flushPresentation() {
+    const doc = {
+      version: PRESENTATION_VERSION,
+      updatedAt: new Date().toISOString(),
+      users: this.presentation.users,
+      platform: this.presentation.platform,
+    }
+    this.presentationWrite = this.presentationWrite
+      .catch(() => {})
+      .then(() => writeJSONAtomic(this.presentationFile, doc))
+    return this.presentationWrite
+  }
+
+  // ---------------- 设置 ----------------
   getSetting(key) {
     return this.settings[key]
   }
@@ -421,6 +492,34 @@ function normalizeWeKnoraUsers(raw) {
       if (ids.length > 0) config.knowledgeBaseIds = ids
     }
     out[String(name).toLowerCase()] = config
+  }
+  return out
+}
+
+/** 只保留结构完整的展示覆盖，坏条目跳过，避免一个坏行拖垮整个文件。 */
+function normalizePresentationDocument(raw) {
+  const out = { users: {}, platform: {} }
+  const groupOf = (value) => {
+    const result = {}
+    for (const kind of ['skill', 'mcp', 'agent']) {
+      const bucket = {}
+      const entries = value?.[kind]
+      if (entries !== null && typeof entries === 'object' && !Array.isArray(entries)) {
+        for (const [key, entry] of Object.entries(entries)) {
+          if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
+          const clean = {}
+          if (typeof entry.displayName === 'string' && entry.displayName !== '') clean.displayName = entry.displayName
+          if (typeof entry.description === 'string' && entry.description !== '') clean.description = entry.description
+          if (Object.keys(clean).length > 0) bucket[key] = clean
+        }
+      }
+      result[kind] = bucket
+    }
+    return result
+  }
+  out.platform = groupOf(raw?.platform)
+  if (raw?.users !== null && typeof raw?.users === 'object' && !Array.isArray(raw.users)) {
+    for (const [name, value] of Object.entries(raw.users)) out.users[String(name).toLowerCase()] = groupOf(value)
   }
   return out
 }

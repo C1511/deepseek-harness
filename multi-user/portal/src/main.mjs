@@ -146,6 +146,36 @@ function invalidInput(message) {
   return error
 }
 
+/** 展示覆盖允许的对象类型。 */
+const PRESENTATION_KINDS = new Set(['skill', 'mcp', 'agent'])
+
+/**
+ * 校验展示名/描述覆盖请求。
+ * @param {object} body - 请求体（JSON 或表单）。
+ * @param {{allowPlatform: boolean}} options - 是否允许写入全局覆盖。
+ * @returns {{kind: string, key: string, scope: string, displayName: string, description: string}} 规范化后的输入。
+ */
+function parsePresentation(body, { allowPlatform }) {
+  const kind = String(body?.kind ?? '')
+  if (!PRESENTATION_KINDS.has(kind)) throw invalidInput('对象类型无效。')
+  const key = String(body?.key ?? '').trim()
+  if (key === '' || key.length > 200) throw invalidInput('对象名无效。')
+  const text = (value, label, max) => {
+    const out = String(value ?? '').replace(/[\u0000-\u001f\u007f]/gu, ' ').trim()
+    if (Array.from(out).length > max) throw invalidInput(`${label}不能超过 ${max} 个字符。`)
+    return out
+  }
+  const wantsPlatform = body?.scope === 'platform'
+  if (wantsPlatform && !allowPlatform) throw invalidInput('仅管理员可以修改平台展示。')
+  return {
+    kind,
+    key,
+    scope: wantsPlatform ? 'platform' : '',
+    displayName: text(body?.displayName, '展示名', 60),
+    description: text(body?.description, '描述', 300),
+  }
+}
+
 /**
  * 校验设置页提交的警用知识库配置。
  * @param body - 请求体。
@@ -562,7 +592,13 @@ export async function createPortal() {
       return sendHtml(res, 200, renderAdmin({
         csrf: session.session.csrf,
         user: session.user,
-        state: { ...platform.snapshot(), skills: await platform.listSkills() },
+        state: {
+          ...platform.snapshot(),
+          skills: await platform.listSkills(),
+          presentation: store.getPresentation('platform'),
+          saved: url.searchParams.get('saved') === '1',
+          error: url.searchParams.get('error') ?? '',
+        },
       }))
     }
 
@@ -572,6 +608,7 @@ export async function createPortal() {
       return sendJson(res, 200, {
         ...platform.snapshot(),
         skills: await platform.listSkills(),
+        presentation: store.getPresentation('platform'),
         csrf: session.session.csrf,
       })
     }
@@ -646,7 +683,10 @@ export async function createPortal() {
         user: session.user,
         skills: await platform.listPersonalSkills(session.user),
         requests: platform.requestsOf(session.user.name),
+        presentation: store.getPresentation(session.user.name),
+        platformPresentation: store.getPresentation('platform'),
         ok: url.searchParams.get('ok') === '1',
+        saved: url.searchParams.get('saved') === '1',
         error: url.searchParams.get('error') ?? '',
       }))
     }
@@ -669,6 +709,93 @@ export async function createPortal() {
       } catch (err) {
         store.audit({ action: 'platform-skill-request', result: 'fail', actor: session.user.name, detail: String(form.name ?? '') })
         return redirect(res, `/_dsh/publish?error=${encodeURIComponent(err.message || '申请失败')}`)
+      }
+    }
+
+    // 展示名/描述覆盖：普通用户写自己的，管理员可写平台全局。
+    if (path === '/_dsh/presentation') {
+      if (!session) return sendJson(res, 401, { error: 'unauthorized' })
+      if (req.method === 'GET') {
+        return sendJson(res, 200, {
+          platform: store.getPresentation('platform'),
+          user: store.getPresentation(session.user.name),
+        })
+      }
+      if (req.method !== 'POST') return send(res, 405, '')
+      let body
+      try {
+        body = JSON.parse(await readBody(req, 16 * 1024))
+      } catch {
+        return sendJson(res, 400, { error: 'invalid-json', message: '请求内容无效或过大。' })
+      }
+      const headerToken = req.headers['x-csrf-token']
+      if (!csrfMatches(typeof headerToken === 'string' ? headerToken : body?.csrf_token, session.session.csrf)) {
+        return sendJson(res, 403, { error: 'csrf', message: '页面已过期，请刷新后重试。' })
+      }
+      try {
+        const input = parsePresentation(body, { allowPlatform: session.user.role === 'admin' })
+        const entry = await store.setPresentation({
+          ...input,
+          scope: input.scope === 'platform' ? 'platform' : session.user.name,
+        })
+        store.audit({
+          action: input.scope === 'platform' ? 'platform-presentation' : 'presentation',
+          result: 'ok',
+          actor: session.user.name,
+          detail: `${input.kind}:${input.key}`,
+        })
+        return sendJson(res, 200, { ok: true, entry })
+      } catch (err) {
+        const status = Number.isInteger(err?.status) ? err.status : 500
+        if (status >= 500) log.error('保存展示覆盖失败', { user: session.user.name, error: err.message })
+        return sendJson(res, status, { error: status === 400 ? 'invalid' : 'internal', message: err.message })
+      }
+    }
+
+    // 申请发布页的展示编辑：服务端表单直投，保存后回到原页。
+    if (path === '/_dsh/publish/presentation' && req.method === 'POST') {
+      if (!session) return redirect(res, '/login')
+      let form
+      try {
+        form = parseForm(await readBody(req))
+      } catch {
+        return sendHtml(res, 413, renderError({ code: 'SYS-413', type: 'server', message: '提交内容过大，请重试。' }))
+      }
+      if (!csrfMatches(form.csrf_token, session.session.csrf)) {
+        return sendHtml(res, 403, renderError({ code: 'AUTH-403', type: 'denied', message: '页面已过期，请返回后重试。' }))
+      }
+      try {
+        const input = parsePresentation(form, { allowPlatform: false })
+        await store.setPresentation({ ...input, scope: session.user.name })
+        store.audit({ action: 'presentation', result: 'ok', actor: session.user.name, detail: `${input.kind}:${input.key}` })
+        return redirect(res, '/_dsh/publish?saved=1')
+      } catch (err) {
+        return redirect(res, `/_dsh/publish?error=${encodeURIComponent(err.message || '保存失败')}`)
+      }
+    }
+
+    // 管理页的全局展示编辑：同样的表单，作用到所有账号。
+    if (path === '/_dsh/admin/presentation' && req.method === 'POST') {
+      if (!session) return redirect(res, '/login')
+      if (session.user.role !== 'admin') {
+        return sendHtml(res, 403, renderError({ code: 'AUTH-403', type: 'denied', message: '仅管理员可修改平台展示。' }))
+      }
+      let form
+      try {
+        form = parseForm(await readBody(req))
+      } catch {
+        return sendHtml(res, 413, renderError({ code: 'SYS-413', type: 'server', message: '提交内容过大，请重试。' }))
+      }
+      if (!csrfMatches(form.csrf_token, session.session.csrf)) {
+        return sendHtml(res, 403, renderError({ code: 'AUTH-403', type: 'denied', message: '页面已过期，请返回后重试。' }))
+      }
+      try {
+        const input = parsePresentation({ ...form, scope: 'platform' }, { allowPlatform: true })
+        await store.setPresentation({ ...input, scope: 'platform' })
+        store.audit({ action: 'platform-presentation', result: 'ok', actor: session.user.name, detail: `${input.kind}:${input.key}` })
+        return redirect(res, '/_dsh/admin?saved=1')
+      } catch (err) {
+        return redirect(res, `/_dsh/admin?error=${encodeURIComponent(err.message || '保存失败')}`)
       }
     }
 

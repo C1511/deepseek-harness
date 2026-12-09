@@ -649,6 +649,35 @@ table.rows th { color: var(--muted); font-weight: 600; }
 .tiny { height: 30px; min-width: auto; padding: 0 12px; font-size: 12px; }
 `
 
+/** 管理页“展示信息”面板的行：平台技能、MCP、智能体各一组表单。 */
+function adminPresentationRows({ csrf, state }) {
+  const pres = state.presentation ?? { skill: {}, mcp: {}, agent: {} }
+  const row = (kind, key, label, note) => {
+    const entry = pres[kind]?.[key] ?? {}
+    return `<tr>
+      <td><code>${escapeHtml(label)}</code>${note === '' ? '' : `<div class="hint">${escapeHtml(note)}</div>`}</td>
+      <td colspan="2">
+        <form method="post" action="/_dsh/admin/presentation" class="grid" style="grid-template-columns:1fr 2fr auto;align-items:end">
+          <input type="hidden" name="csrf_token" value="${escapeHtml(csrf)}" />
+          <input type="hidden" name="kind" value="${escapeHtml(kind)}" />
+          <input type="hidden" name="key" value="${escapeHtml(key)}" />
+          <div class="field2"><label>展示名</label><input name="displayName" maxlength="60" value="${escapeHtml(entry.displayName ?? '')}" placeholder="留空用原名" /></div>
+          <div class="field2"><label>描述</label><input name="description" maxlength="300" value="${escapeHtml(entry.description ?? '')}" placeholder="留空用原描述" /></div>
+          <button class="btn btn-primary tiny" type="submit">保存</button>
+        </form>
+      </td>
+    </tr>`
+  }
+  const groups = [
+    ['技能', (state.skills ?? []).map(skill => row('skill', skill.name, skill.name, ''))],
+    ['MCP', (state.mcp ?? []).map(server => row('mcp', server.name, server.name, server.transport ?? ''))],
+    ['智能体', (state.agents ?? []).map(agent => row('agent', agent.id, agent.name, agent.id))],
+  ]
+  return groups.map(([title, rows]) => (rows.length === 0
+    ? `<tr><td colspan="3" class="meta">暂无${title}。</td></tr>`
+    : `<tr><td colspan="3" class="hint">${title}</td></tr>${rows.join('')}`)).join('')
+}
+
 export function renderAdmin({ csrf, user, state }) {
   const data = { ...state, csrf }
   const body = `<div class="top-rule" aria-hidden="true"></div>
@@ -671,6 +700,7 @@ ${headerBar()}
     <button class="tab" type="button" role="tab" aria-selected="false" data-tab="agents">智能体</button>
     <button class="tab" type="button" role="tab" aria-selected="false" data-tab="pending">发布申请</button>
     <button class="tab" type="button" role="tab" aria-selected="false" data-tab="history">发布历史</button>
+    <button class="tab" type="button" role="tab" aria-selected="false" data-tab="presentation">展示信息</button>
   </div>
   <div class="msg" id="msg" role="status" aria-live="polite"></div>
 
@@ -736,20 +766,51 @@ ${headerBar()}
     </div>
   </section>
 
+  <section class="panel" id="panel-presentation">
+    <div class="section">
+      <h2>展示信息（名称与描述）</h2>
+      <p class="hint">只改平台各处显示的名字与描述，不改写技能文件、MCP 配置或智能体标识；留空恢复原始值。普通用户只能改自己的展示，这里改的是全局。</p>
+      ${state.saved === true ? '<p class="msg ok">展示信息已保存。</p>' : ''}
+      ${typeof state.error === 'string' && state.error !== '' ? `<p class="msg err">${escapeHtml(state.error)}</p>` : ''}
+      <table class="rows">
+        <thead><tr><th>对象</th><th colspan="2">展示名与描述</th></tr></thead>
+        <tbody>${adminPresentationRows({ csrf, state })}</tbody>
+      </table>
+    </div>
+  </section>
+
   <script type="application/json" id="adminState">${scriptJson(data)}</script>
 </main>
 ${footer()}`
   return document({ title: `平台资源管理 · ${config.brandPlatform}`, css: ADMIN_CSS, body, script: '', extraHead: '<script src="/_dsh/admin.js" defer></script>' })
 }
 
-export function renderPublish({ csrf, user, skills = [], requests = [], ok = false, error = '' }) {
+export function renderPublish({ csrf, user, skills = [], requests = [], presentation = {}, platformPresentation = {}, ok = false, saved = false, error = '' }) {
   const sourceLabel = { workspace: '工作区', home: '个人目录' }
   const statusLabel = { pending: '待审核', approved: '已通过', rejected: '已拒绝' }
   const rows = skills.length === 0
     ? '<tr><td colspan="4" class="meta">还没有个人技能。可在会话里创建技能，或放到个人技能目录后再回来。</td></tr>'
-    : skills.map((skill) => `<tr>
-      <td><code>${escapeHtml(skill.name)}</code></td>
-      <td>${escapeHtml(skill.description || '')}</td>
+    : skills.map((skill) => {
+      const own = presentation.skill?.[skill.name] ?? {}
+      const shared = platformPresentation.skill?.[skill.name] ?? {}
+      const effectiveName = own.displayName ?? shared.displayName ?? skill.name
+      const effectiveDescription = own.description ?? shared.description ?? skill.description ?? ''
+      return `<tr>
+      <td>
+        <code>${escapeHtml(effectiveName)}</code>
+        ${effectiveName === skill.name ? '' : `<div class="meta">原名：${escapeHtml(skill.name)}</div>`}
+        <details style="margin-top:6px"><summary class="meta">编辑展示</summary>
+          <form method="post" action="/_dsh/publish/presentation" style="margin-top:8px;display:grid;gap:6px">
+            <input type="hidden" name="csrf_token" value="${escapeHtml(csrf)}" />
+            <input type="hidden" name="kind" value="skill" />
+            <input type="hidden" name="key" value="${escapeHtml(skill.name)}" />
+            <label class="meta">展示名<input type="text" name="displayName" maxlength="60" value="${escapeHtml(own.displayName ?? '')}" placeholder="留空用原名" style="width:100%;margin-top:2px" /></label>
+            <label class="meta">描述<input type="text" name="description" maxlength="300" value="${escapeHtml(own.description ?? '')}" placeholder="留空用原描述" style="width:100%;margin-top:2px" /></label>
+            <button class="btn btn-ghost tiny" type="submit">保存展示</button>
+          </form>
+        </details>
+      </td>
+      <td>${escapeHtml(effectiveDescription)}</td>
       <td>${escapeHtml(sourceLabel[skill.source] || skill.source)}</td>
       <td><form method="post" action="/_dsh/publish/request">
         <input type="hidden" name="csrf_token" value="${escapeHtml(csrf)}" />
@@ -757,7 +818,8 @@ export function renderPublish({ csrf, user, skills = [], requests = [], ok = fal
         <input type="hidden" name="name" value="${escapeHtml(skill.name)}" />
         <button class="btn btn-ghost tiny" type="submit">申请发布</button>
       </form></td>
-    </tr>`).join('')
+    </tr>`
+    }).join('')
   const requestRows = requests.length === 0
     ? '<tr><td colspan="3" class="meta">暂无申请记录。</td></tr>'
     : requests.map((request) => `<tr>
@@ -765,8 +827,9 @@ export function renderPublish({ csrf, user, skills = [], requests = [], ok = fal
       <td>${escapeHtml(sourceLabel[request.source] || request.source)}</td>
       <td>${escapeHtml(statusLabel[request.status] || request.status)}${request.note ? ` · ${escapeHtml(request.note)}` : ''}</td>
     </tr>`).join('')
-  const notice = ok ? '<p class="form-msg ok">申请已提交，等待管理员审核。</p>'
-    : error ? `<p class="form-msg">${escapeHtml(error)}</p>` : ''
+  const notice = saved ? '<p class="form-msg ok">展示信息已保存。</p>'
+    : ok ? '<p class="form-msg ok">申请已提交，等待管理员审核。</p>'
+      : error ? `<p class="form-msg">${escapeHtml(error)}</p>` : ''
   const body = `<div class="top-rule" aria-hidden="true"></div>
 ${headerBar()}
 <main>
