@@ -166,6 +166,14 @@ describe('makeNamespaces', () => {
     await expect(tools.bad?.({})).rejects.toThrow('binding resolution must be lossless JSON')
   })
 
+  it('treats an argument-less call as an empty object', async () => {
+    const remote = host()
+    remote.invoke = vi.fn(async () => encodePtcJsonWire('ok'))
+    const [tools] = makeNamespaces({ namespaces: [toolNamespace(['x'])] }, remote, new Map<string, BindingErrorConstructor>()) as [Record<string, (args?: unknown) => Promise<unknown>>]
+    await expect(tools.x?.()).resolves.toBe('ok')
+    expect(vi.mocked(remote.invoke).mock.calls[0]?.[2]).toEqual(encodePtcJsonWire({}))
+  })
+
   it('uses the declared constructor for remote and argument failures', async () => {
     const remote = host()
     const data = { namespaces: [toolNamespace(['x'])] }

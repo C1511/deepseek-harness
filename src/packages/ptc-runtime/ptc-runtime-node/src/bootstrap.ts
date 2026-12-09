@@ -267,7 +267,9 @@ export function makeNamespaces(
           const errorClass = errorClasses.get(global)
           try {
             let detached: ReturnType<typeof snapshotPtcJsonValue>
-            try { detached = snapshotPtcJsonValue(args) } catch {
+            // A JavaScript call without arguments arrives as `undefined`; the wire
+            // carries JSON only, so bind it as the empty object the tool schema expects.
+            try { detached = snapshotPtcJsonValue(args === undefined ? {} : args) } catch {
               // Model-defined getters can fail while arguments are detached.
               detached = undefined
             }
