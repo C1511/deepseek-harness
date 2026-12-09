@@ -20,9 +20,18 @@ ENV DSH_BUILD_CLIENT_PROFILE=gov \
     NODE_OPTIONS=--max-old-space-size=4096
 RUN pnpm config set store-dir /opt/pnpm-store --global \
  && pnpm store path
+# 依赖下载与元数据走 BuildKit 缓存:store 先从缓存灌入本层,装完再回填。
+# 改源码不再触发 1348 个依赖包重下;store 仍留在本层内,node_modules 与它保持硬链接,
+# 镜像体积与改动前一致。首次构建(缓存为空)行为等同于直接从 registry 安装。
 # 构建机仅 2 核内存小:串行构建压低峰值内存
-RUN pnpm install --frozen-lockfile \
- && ./node_modules/.bin/tsx scripts/build.ts --scope artifacts --serial
+RUN --mount=type=cache,id=dsh-pnpm-store,target=/pnpm-cache,sharing=locked \
+    --mount=type=cache,id=dsh-pnpm-meta,target=/pnpm-meta,sharing=locked \
+    pnpm config set cache-dir /pnpm-meta --global \
+ && mkdir -p /opt/pnpm-store \
+ && cp -a /pnpm-cache/. /opt/pnpm-store/ \
+ && pnpm install --frozen-lockfile --prefer-offline \
+ && ./node_modules/.bin/tsx scripts/build.ts --scope artifacts --serial \
+ && cp -a /opt/pnpm-store/. /pnpm-cache/
 # 源码树只读在这里定稿：运行段直接 COPY 继承权限。若把 chmod 放在运行段，
 # 会额外生成一层约 3GB 的全量拷贝（压缩后约 900MB），白白撑大镜像与发布包。
 RUN chmod -R a-w /opt/platform-src
