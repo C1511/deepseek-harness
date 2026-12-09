@@ -230,6 +230,7 @@ export class WorkspaceRegistry extends Service {
     }
 
     await this.indexLiveSessions()
+    await this.healRecordPaths()
     this.validateStoredState(this.requireState())
     this.rebuildEntities()
     this.reportFilteredCandidates()
@@ -761,6 +762,50 @@ export class WorkspaceRegistry extends Service {
       archivedSessionIds: state.archivedSessionIds,
       pinnedSessionIds: state.pinnedSessionIds,
     })
+  }
+
+  /**
+   * Re-point records still stored under a former spelling of their directory.
+   *
+   * A deployment that renames a workspace root behind a compatibility symlink
+   * (for example `/workspace/deepseek-harness` -> `/workspace/platform`) leaves
+   * every record created before the rename on the old spelling, while session
+   * headers index and attach through `fs.realpath`. Both spellings name one
+   * directory, so such a record hides its own sessions from membership and
+   * refuses new attachments ("its cwd resolves to ..."). Re-pointing at startup
+   * restores that identity without touching session history; a record whose
+   * canonical path already belongs to another workspace keeps its spelling so
+   * the uniqueness invariant still fails loud rather than merging silently.
+   */
+  private async healRecordPaths(): Promise<void> {
+    const table = this.requireTable()
+    const claimed = new Map<string, WorkspaceId>()
+    for (const [id, record] of table.entries()) claimed.set(record.path, id)
+    for (const [id, record] of [...table.entries()]) {
+      let canonical: string
+      try {
+        canonical = await realpathNormalize(record.path)
+      } catch {
+        // A directory that no longer resolves keeps its spelling: there is
+        // nothing to re-point to, and the membership filter reports it.
+        continue
+      }
+      if (canonical === record.path) continue
+      const holder = claimed.get(canonical)
+      if (holder !== undefined && holder !== id) {
+        this.ctx.logger.warn(
+          `workspace '${id}' keeps its path '${record.path}': canonical '${canonical}' `
+          + `already belongs to workspace '${holder}'`,
+        )
+        continue
+      }
+      claimed.delete(record.path)
+      claimed.set(canonical, id)
+      await table.update(id, current => ({ ...current, path: canonical }))
+      this.ctx.logger.warn(
+        `workspace '${id}' path re-pointed from '${record.path}' to '${canonical}'`,
+      )
+    }
   }
 
   private validateStoredState(state: WorkspaceDomainState): void {

@@ -1,6 +1,6 @@
 import type { z } from 'zod'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -814,6 +814,36 @@ describe('header-validated membership projection', () => {
     const fresh = await harness({ sessions })
     onTestFinished(() => fresh.ctx.fiber.dispose())
     expect(fresh.registry.list()).toEqual([])
+  })
+
+  it('re-points a record whose directory was renamed behind a compatibility symlink', async () => {
+    const original = await makeDir('renamed-original')
+    const moved = join(base, 'renamed-moved')
+    const sessions = [header('s1', original)]
+    const initial = await harness()
+    onTestFinished(() => initial.ctx.fiber.dispose())
+    initial.setSessions(sessions)
+    const workspace = await initial.registry.create(original)
+    await workspace.attachSession(SessionId('s1'))
+    await initial.ctx.fiber.dispose()
+
+    // A deployment rename: the directory moves, the old spelling stays as a
+    // compatibility link, so both spellings name one directory.
+    await rename(original, moved)
+    await symlink(moved, original, 'junction')
+
+    const restarted = await harness({
+      pool: initial.pool,
+      sessions: [header('s1', moved), header('s2', moved)],
+    })
+    onTestFinished(() => restarted.ctx.fiber.dispose())
+    const restored = restarted.registry.get(workspace.id)!
+    expect(restored.path).toBe(await realpath(moved))
+    // The owned session indexed under the canonical cwd is still accounted…
+    expect(restored.sessionIds).toEqual(['s1'])
+    // …and a new session carrying that cwd attaches instead of being refused.
+    await restored.attachSession(SessionId('s2'))
+    expect(restored.sessionIds).toEqual(['s2', 's1'])
   })
 
   it('preserves an owned session when the directory disappears between realpath and stat', async () => {
