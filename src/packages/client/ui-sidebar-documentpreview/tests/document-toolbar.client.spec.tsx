@@ -209,7 +209,7 @@ describe('document toolbar', () => {
     h.controller.abort()
   })
 
-  it('keeps displayed content but does not request reads while the provider is absent', async () => {
+  it('keeps displayed content and still reads without a resource provider', async () => {
     const h = harness({ 1: page(1, ['held'], false) })
     const view = render(<TextPreview {...h.props()} />)
     await settle()
@@ -217,7 +217,7 @@ describe('document toolbar', () => {
     view.rerender(<TextPreview {...h.props()} />)
     fireEvent.click(view.container.querySelector('[data-textpreview-more]')!)
     fireEvent.click(view.container.querySelector('[data-textpreview-tool="reload"]')!)
-    expect(h.read).toHaveBeenCalledTimes(1)
+    expect(h.read.mock.calls.length).toBeGreaterThan(1)
     expect(view.container.textContent).toContain('held')
     h.controller.abort()
   })

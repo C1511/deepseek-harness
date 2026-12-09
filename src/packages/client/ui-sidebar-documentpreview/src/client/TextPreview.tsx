@@ -73,7 +73,9 @@ export function TextPreview({
   const { getTriggerProps } = useContextMenu()
   const { navigation, signal } = tab
   const meta = useResource<'file'>(tab.contentId)
-  const canRead = meta.status !== 'none'
+  // The `file` provider supplies metadata only (stat and version); content reads
+  // use their own Remote calls, so a missing provider leaves the preview
+  // readable without a version instead of blocking it.
   const file = useMemo(() => hostFileOf(tab.contentId), [tab.contentId])
   const state = useStore(s => s.byTab[tab.id])
   const definitions = useDocumentPreviews(value => value)
@@ -132,11 +134,11 @@ export function TextPreview({
   // reads nothing, because the store outlives the body.
   const started = current !== undefined
   useEffect(() => {
-    if (started || !canRead || mode === undefined || selected === undefined) return
+    if (started || mode === undefined || selected === undefined) return
     if (mode === 'text-pages') loadPage(tab.id, file, 1, signal, meta.value?.version)
     else if (mode === 'bytes-complete') loadAll(tab.id, file, signal, meta.value?.version)
     else prepareRenderer(tab.id, signal, selected.id, meta.value?.version)
-  }, [started, tab.id, file, signal, loadPage, loadAll, prepareRenderer, canRead, mode, selected, meta.value?.version])
+  }, [started, tab.id, file, signal, loadPage, loadAll, prepareRenderer, mode, selected, meta.value?.version])
 
   // Come back where the reader was once there is content to scroll: on a remount,
   // after a reload rebuilt the content, after the selected renderer changed, or
@@ -150,7 +152,7 @@ export function TextPreview({
     if (mode === 'text-pages' && line !== undefined && current?.revision !== navigation.revision) return
     body.scrollTop = Math.max(body.scrollTop, state.scrollTop)
     if (mode === 'text-pages' && body.scrollTop + 1 < state.scrollTop && current !== undefined
-      && !current.eof && !current.loading && current.failure === undefined && canRead) {
+      && !current.eof && !current.loading && current.failure === undefined) {
       loadPage(tab.id, file, loadedThrough + 1, signal, meta.value?.version)
     }
   }, [hasContent, selected?.id, pages, current?.revision])
@@ -168,7 +170,7 @@ export function TextPreview({
       return
     }
     if (line > loadedThrough && !current.eof) {
-      if (!current.loading && current.failure === undefined && canRead) {
+      if (!current.loading && current.failure === undefined) {
         loadPage(tab.id, file, loadedThrough + 1, signal, meta.value?.version)
       }
       return
@@ -182,22 +184,21 @@ export function TextPreview({
     actions.scrolled(tab.id, body.scrollTop)
   }, [
     navigation.revision, line, loadedThrough, current?.eof, current?.loading, current?.failure, started,
-    selected?.id, mode, file, canRead, meta.value?.version,
+    selected?.id, mode, file, meta.value?.version,
   ])
 
   const rendererReload = useCallback((): void => {
-    if (canRead && selected !== undefined) prepareRenderer(tab.id, signal, selected.id, meta.value?.version, true)
-  }, [canRead, prepareRenderer, tab.id, signal, selected?.id, meta.value?.version])
+    if (selected !== undefined) prepareRenderer(tab.id, signal, selected.id, meta.value?.version, true)
+  }, [prepareRenderer, tab.id, signal, selected?.id, meta.value?.version])
   const observedVersion = meta.value?.version
   const changed = (current?.version !== undefined && observedVersion !== undefined
     && observedVersion !== current.version && observedVersion !== current.observedVersion)
     || state?.resourcesDirty === true
   const reload = useCallback((): void => {
-    if (!canRead) return
     if (mode === 'text-pages') reloadPages(tab.id, file, signal, observedVersion)
     else if (mode === 'bytes-complete') reloadAll(tab.id, file, signal, observedVersion)
     else rendererReload()
-  }, [canRead, mode, reloadPages, reloadAll, rendererReload, tab.id, file, signal, observedVersion])
+  }, [mode, reloadPages, reloadAll, rendererReload, tab.id, file, signal, observedVersion])
   useEffect(() => tab.actions.bindCommands({ refresh: reload }), [tab.actions, reload])
   useEffect(() => {
     if (state?.autoRefresh && changed && current !== undefined && !current.loading && meta.status === 'live') reload()
@@ -248,9 +249,7 @@ export function TextPreview({
     return (
       <PreviewFrame {...frame} handoff={handoff} data-textpreview-state="loading">
         <div className={css.status}>
-          {meta.status === 'none'
-            ? <p className={css.statusLine}>{t('resourceUnavailable')}</p>
-            : <LoadingIndicator label={t('loading')} />}
+          <LoadingIndicator label={t('loading')} />
         </div>
       </PreviewFrame>
     )
@@ -258,7 +257,7 @@ export function TextPreview({
   const next = loadedThrough + 1
   const { name } = pathPartsOf(displayPath)
   const loadNext = (): void => {
-    if (!canRead || current?.loading || current?.eof) return
+    if (current?.loading || current?.eof) return
     loadPage(tab.id, file, next, signal, meta.value?.version)
   }
   return (
