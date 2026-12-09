@@ -312,7 +312,10 @@ function staticLinkedConfig(id: string, entry: string, outputName = basename(ent
     outDir: 'lib',
     format: ['esm'],
     platform: 'browser',
-    target: 'es2024',
+    // Intranet machines run Chromium 103, so client bundles may use nothing
+    // newer: `es2024` keeps regex `v` flags and other syntax that engine fails
+    // to parse, which unregisters the whole plugin at load.
+    target: 'chrome103',
     // Resolve the mode before this intermediate bundle removes conditional branches.
     define: { 'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'production') },
     fixedExtension: false,
@@ -794,6 +797,8 @@ function clientConfig(
     // cleaning this invocation would wipe the independently emitted Node entry.
     outDir: 'lib',
     format: 'cjs',
+    // Same engine floor as the ESM bundle above: the loader parses this artifact too.
+    target: 'chrome103',
     platform: 'browser',
     // Types ship from lib/types (tsc); dts here would wrap the banner/footer into .d.cts and break parsing.
     dts: false,
