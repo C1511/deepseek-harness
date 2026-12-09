@@ -244,6 +244,15 @@ export interface SkillEntry {
   readonly shortcut?: SkillShortcut
   /** Absolute SKILL.md path when supplied by a filesystem provider. */
   readonly path?: string
+  /**
+   * Discovery source that won this skill: `project-dsh`, `project-agents`,
+   * `user-dsh`, `user-agents` and `runtime` are authored in the account's own
+   * space, `custom` covers deployment-provided directories and `bundled` the
+   * shipped set.
+   */
+  readonly source?: string
+  /** Instruction-file modification time in epoch milliseconds, when the provider supplies a path. */
+  readonly updatedAt?: number
   /** Kebab-case identifier referenced as `/name`. */
   readonly name: string
   /** Short routing description. */

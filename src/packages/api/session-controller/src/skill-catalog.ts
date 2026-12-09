@@ -1,5 +1,6 @@
 /** Session-addressed, cold-readable skill catalog Remote. */
 
+import { stat } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
@@ -41,6 +42,20 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Host owner of the Session-addressed `skills` Remote namespace. */
     sessionSkillCatalog: SessionSkillCatalog
+  }
+}
+
+/**
+ * Modification time of one skill's instruction file.
+ * @param path - absolute SKILL.md path reported by the provider.
+ * @returns epoch milliseconds, or undefined when the file vanished or cannot be read.
+ */
+async function instructionMtime(path: string): Promise<number | undefined> {
+  try {
+    return (await stat(path)).mtimeMs
+  } catch {
+    /* A provider may list a skill whose file vanished; the entry stays without a time. */
+    return undefined
   }
 }
 
@@ -104,21 +119,23 @@ export class SessionSkillCatalog extends TypertRemoteService {
     await using lease = live === undefined ? await this.scopeFor(agentPreset) : undefined
     const scope = live ?? lease?.key
     try {
-      const skills = (await skillRegistry.list({ cwd, scope })).filter(isUserInvocable)
-      return {
-        skills: skills.map((skill) => {
-          const shortcut = shortcutMetadata(skill.metadata, skill.name)
-          return {
-            ...Object.hasOwn(skill, 'provider') ? { provider: skill.provider } : {},
-            ...shortcut === undefined ? {} : { shortcut },
-            name: skill.name,
-            ...skill.path === undefined ? {} : { path: skill.path },
-            description: skill.description,
-            ...skill.whenToUse === undefined ? {} : { whenToUse: skill.whenToUse },
-            modelInvocable: skill.invocation.modelInvocable,
-          }
-        }),
-      }
+      const listed = (await skillRegistry.list({ cwd, scope })).filter(isUserInvocable)
+      const skills = await Promise.all(listed.map(async (skill) => {
+        const shortcut = shortcutMetadata(skill.metadata, skill.name)
+        const updatedAt = skill.path === undefined ? undefined : await instructionMtime(skill.path)
+        return {
+          ...Object.hasOwn(skill, 'provider') ? { provider: skill.provider } : {},
+          ...shortcut === undefined ? {} : { shortcut },
+          name: skill.name,
+          ...skill.path === undefined ? {} : { path: skill.path },
+          ...Object.hasOwn(skill, 'source') ? { source: skill.source } : {},
+          ...updatedAt === undefined ? {} : { updatedAt },
+          description: skill.description,
+          ...skill.whenToUse === undefined ? {} : { whenToUse: skill.whenToUse },
+          modelInvocable: skill.invocation.modelInvocable,
+        }
+      }))
+      return { skills }
     } catch (error: unknown) {
       throw new RemoteError('gateway/internal', `skill listing failed: ${String(error)}`, {})
     }
