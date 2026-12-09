@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import { isSkillName, isUserInvocable } from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import type {} from '@deepseek-ai/dsh-workspace'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { SkillListRequest, SkillListValue, SkillReadRequest, SkillReadValue, SkillShortcut } from './types.ts'
@@ -62,7 +63,6 @@ async function instructionMtime(path: string): Promise<number | undefined> {
 /** Host service backing `ctx.remote.skills` without activating a cold Agent. */
 export class SessionSkillCatalog extends TypertRemoteService {
   static inject = ['agents', 'sessionQuery', 'typert', 'workingDirectory']
-
   /** @param ctx - Host context carrying Session reads and optional skill/preset services. */
   constructor(ctx: Context) {
     super(ctx, 'sessionSkillCatalog', { namespace: 'skills' })
@@ -125,8 +125,19 @@ export class SessionSkillCatalog extends TypertRemoteService {
 
     await using lease = live === undefined ? await this.scopeFor(agentPreset) : undefined
     const scope = live ?? lease?.key
+    const bases = sessionId === undefined ? this.catalogCwds() : [cwd]
     try {
-      const listed = (await skillRegistry.list({ cwd, scope })).filter(isUserInvocable)
+      type Listed = Awaited<ReturnType<typeof skillRegistry.list>>
+      const seen = new Set<string>()
+      const merged: Listed = []
+      for (const base of bases) {
+        for (const skill of await skillRegistry.list({ cwd: base, scope })) {
+          if (seen.has(skill.name)) continue
+          seen.add(skill.name)
+          merged.push(skill)
+        }
+      }
+      const listed = merged.filter(isUserInvocable)
       const skills = await Promise.all(listed.map(async (skill) => {
         const shortcut = shortcutMetadata(skill.metadata, skill.name)
         const updatedAt = skill.path === undefined ? undefined : await instructionMtime(skill.path)
@@ -166,10 +177,12 @@ export class SessionSkillCatalog extends TypertRemoteService {
     if (skillRegistry === undefined) {
       throw new RemoteError('gateway/internal', 'skill registry is absent', {})
     }
-    const cwd = this.ctx.workingDirectory.defaultDirectory
     await using lease = this.ctx.get('agentPresets') === undefined ? undefined : await this.scopeFor(undefined)
-    const listed = await skillRegistry.list({ cwd, scope: lease?.key })
-    const skill = listed.find(entry => entry.name === name)
+    let skill: Awaited<ReturnType<typeof skillRegistry.list>>[number] | undefined
+    for (const base of this.catalogCwds()) {
+      skill = (await skillRegistry.list({ cwd: base, scope: lease?.key })).find(entry => entry.name === name)
+      if (skill !== undefined) break
+    }
     if (skill === undefined || skill.path === undefined) {
       throw new RemoteError('skill/not-found', `skill "${name}" has no instruction file`, {})
     }
@@ -186,6 +199,23 @@ export class SessionSkillCatalog extends TypertRemoteService {
     } catch (error: unknown) {
       throw new RemoteError('skill/unreadable', `skill "${name}" cannot be read: ${String(error)}`, {})
     }
+  }
+
+  /**
+   * Directories an account-wide catalog reads: the default directory plus every
+   * registered Workspace, because a skill written in a conversation lives in
+   * that Session's Workspace, not in the default directory.
+   * @returns distinct directory paths.
+   */
+  private catalogCwds(): string[] {
+    const paths = [this.ctx.workingDirectory.defaultDirectory]
+    const registry = this.ctx.get('workspaceRegistry')
+    if (registry !== undefined) {
+      for (const workspace of registry.list()) {
+        if (typeof workspace.path === 'string' && workspace.path !== '') paths.push(workspace.path)
+      }
+    }
+    return [...new Set(paths)]
   }
 
   /** Resolve a live or standing preset scope without creating an Agent. */
