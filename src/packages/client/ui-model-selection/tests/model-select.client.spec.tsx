@@ -243,6 +243,45 @@ describe('ModelSelect reasoning effort', () => {
     })
   })
 
+  it('flips thinking off and back on without closing the menu', async () => {
+    const directory = createSnapshotStore<ModelDirectoryState>(state())
+    const select = vi.fn(async (selection: ModelSelection) => {
+      directory.set(state({ current: selection }))
+      return { ok: true as const, value: undefined }
+    })
+    render(<ModelSelect renderSlot={renderLabel}
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()} resolveText={resolveText}
+      select={select}
+      t={t}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: /选择模型/ }))
+    const thinking = screen.getByRole('switch', { name: '思考' })
+    expect(thinking.getAttribute('aria-checked')).toBe('true')
+
+    fireEvent.click(thinking)
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({
+        provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'off',
+      })
+      expect(thinking.getAttribute('aria-checked')).toBe('false')
+    })
+    // A flip settles in place: the card stays open on the new state.
+    expect(screen.getByRole('menu')).toBeTruthy()
+
+    fireEvent.click(thinking)
+    await waitFor(() => {
+      // Off remembers the level it left: the fixture's model default.
+      expect(select).toHaveBeenLastCalledWith({
+        provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'high',
+      })
+      expect(thinking.getAttribute('aria-checked')).toBe('true')
+    })
+  })
+
   it('offers provider default only when the adapter does not configure a model default', () => {
     const directory = createSnapshotStore(state({
       groups: [{
@@ -658,9 +697,10 @@ describe('ModelSelect keyboard walk', () => {
 
   it('a backward step from outside the list enters at the last row, and a closed menu leaves Tab native', () => {
     mountOpen()
-    const [modelRow, effortRow] = screen.getAllByRole('menuitem')
-    expect(fireEvent.keyDown(modelRow!, { key: 'ArrowUp' })).toBe(false)
-    expect(document.activeElement).toBe(effortRow)
+    const cells = screen.getAllByRole('menuitem')
+    expect(fireEvent.keyDown(cells[0]!, { key: 'ArrowUp' })).toBe(false)
+    // The thinking switch is the root pane's last row.
+    expect(document.activeElement).toBe(screen.getByRole('switch', { name: '思考' }))
     const trigger = screen.getByRole('button', { name: /选择模型/ })
     fireEvent.keyDown(trigger, { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()

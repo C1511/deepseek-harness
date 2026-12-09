@@ -3,7 +3,11 @@
  * Two-level selection per figma 496:26454's MenuDropdown: the root menu is
  * the Model / Effort row pair (label + current value + a right chevron),
  * each drilling into its own list — the provider-grouped model list over
- * the shared directory, and the effort levels. The trigger (313:14108's
+ * the shared directory, and the effort levels. A model that offers `off`
+ * beside a thinking level also gets a Thinking switch in the root pane: off
+ * selects `off`, on returns to the last thinking level chosen here (else the
+ * model's default), and the menu stays open while it settles. The trigger
+ * (313:14108's
  * ToggleButton) shows both: model name + effort in the caption tone.
  * Model catalogs above four entries show search, which retains focus while
  * ↑/↓ cycle the highlighted result; Enter and Tab accept it. Smaller model
@@ -37,7 +41,7 @@ import clsx from 'clsx'
 import type { ModelReasoningEffort, ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseFillRegular,
-  IconDataOutlineRegular, IconWarningOutlineRegular, Input, isMobileDevice, rankByName, StateDot, Tag, Toast,
+  IconDataOutlineRegular, IconWarningOutlineRegular, Input, isMobileDevice, rankByName, StateDot, Switch, Tag, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ModelLabelOwner, ModelSelectInjected } from './slots.ts'
@@ -79,6 +83,11 @@ export function ModelSelect(
   // instead, so the strip renders only while the latest failure-capable
   // action was a load.
   const lastActionRef = useRef<'load' | 'select'>('load')
+  // The thinking switch turns thinking back on at this level: the last non-off
+  // level this seat submitted, else the model's own default.
+  const [lastThinkEffort, setLastThinkEffort] = useState<string | undefined>(undefined)
+  // A switch flip keeps the menu open; a model or effort choice closes it.
+  const keepOpenRef = useRef(false)
   const [toast, setToast] = useState<{ seq: number; text: string } | null>(null)
   const toastSeq = useRef(0)
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -149,6 +158,22 @@ export function ModelSelect(
     ], [reasoning, t])
   const { pending } = state
   const busy = pending !== null
+  // Thinking switch: offered only when the model declares `off` beside at least
+  // one thinking level, so the toggle always has a level to come back to.
+  const thinkingLevels = reasoning?.efforts.filter(level => level.id !== 'off') ?? []
+  const thinkingAvailable = reasoning !== undefined
+    && reasoning.efforts.some(level => level.id === 'off')
+    && thinkingLevels.length > 0
+  const thinkingOn = effectiveEffort !== 'off'
+  const declaredThinkEffort = reasoning !== undefined && reasoning.defaultEffort !== undefined
+    && reasoning.defaultEffort !== 'off'
+    ? reasoning.defaultEffort
+    : thinkingLevels.find(level => level.id === 'high')?.id
+      ?? thinkingLevels.find(level => level.id === 'medium')?.id
+      ?? thinkingLevels[0]?.id
+  const thinkEffort = lastThinkEffort !== undefined && thinkingLevels.some(level => level.id === lastThinkEffort)
+    ? lastThinkEffort
+    : declaredThinkEffort
 
   const reload = (): void => {
     lastActionRef.current = 'load'
@@ -349,7 +374,7 @@ export function ModelSelect(
   const settleSelection = (result: Awaited<ReturnType<ModelSelectInjected['select']>>): void => {
     if (result === undefined) return
     if (result.ok) {
-      if (rootRef.current !== null) closeAfterSelection()
+      if (!keepOpenRef.current && rootRef.current !== null) closeAfterSelection()
       return
     }
     const { error } = result
@@ -362,11 +387,13 @@ export function ModelSelect(
     })
   }
 
-  const submit = (selection: ModelSelection): void => {
+  const submit = (selection: ModelSelection, options?: { keepOpen?: boolean }): void => {
     lastActionRef.current = 'select'
+    keepOpenRef.current = options?.keepOpen === true
     // Disabled option rows cannot retain focus while a selection is pending.
     setSelectionFocus(true)
-    triggerRef.current?.focus()
+    // A switch flip leaves the keyboard on the switch; a row settles on the trigger.
+    if (options?.keepOpen !== true) triggerRef.current?.focus()
     void select(selection).then(settleSelection)
   }
 
@@ -380,6 +407,7 @@ export function ModelSelect(
 
   const chooseEffort = (effort: string | undefined): void => {
     if (state.current === null) return
+    if (effort !== undefined && effort !== 'off') setLastThinkEffort(effort)
     if (effectiveEffort === effort) {
       closeAfterSelection()
       return
@@ -390,6 +418,19 @@ export function ModelSelect(
       ...effort === undefined ? {} : { reasoningEffort: effort },
     }
     submit(selection)
+  }
+
+  /** Flip thinking off (level `off`) or back on at {@link thinkEffort}, staying in the menu. */
+  const toggleThinking = (next: boolean): void => {
+    if (state.current === null) return
+    const effort = next ? thinkEffort : 'off'
+    if (effort === undefined || effort === effectiveEffort) return
+    if (next) setLastThinkEffort(effort)
+    submit({
+      provider: state.current.provider,
+      model: state.current.model,
+      reasoningEffort: effort,
+    }, { keepOpen: true })
   }
 
   const waiting = currentChoice === undefined && state.status === 'loading'
@@ -501,6 +542,17 @@ export function ModelSelect(
                   <span className={css.cellValue}>{effortLabel}</span>
                   <IconChevronRightOutlineRegular className={css.cellChevron} />
                 </button>
+              )}
+              {thinkingAvailable && (
+                <div className={css.toggleCell}>
+                  <span className={css.cellLabel}>{t('menu.thinking')}</span>
+                  <Switch
+                    checked={thinkingOn}
+                    disabled={busy}
+                    label={t('menu.thinking')}
+                    onChange={toggleThinking}
+                  />
+                </div>
               )}
               {renderSlot('conversation.input.model.options', {
                 locked: locked || busy,

@@ -388,3 +388,19 @@
   height: 12px;
   color: var(--dsw-alias-menu-icon);
 }
+
+/* The thinking row: same rhythm as the root cells, but the only interactive
+   target is the switch at its right edge, so it gets no hover fill. */
+.toggleCell {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+}
