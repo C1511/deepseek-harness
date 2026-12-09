@@ -26,13 +26,15 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import type {
   AccountDevicesInjected, AgentCenterInjected, KnowledgeBaseInjected, McpCenterInjected, McpProbeOutcome,
-  SkillCard, SkillsCenterInjected, WeKnoraSettingsInjected, WorkbenchInjected,
+  PresentationLayers, PresentationSaveInput, SkillCard, SkillsCenterInjected, WeKnoraSettingsInjected,
+  WorkbenchInjected,
 } from './contract.ts'
 import { createAgentRoster } from './agent-roster.ts'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
 import { createMcpCatalog } from './mcp-catalog.ts'
 import { createWeKnoraSettings } from './weknora-settings.ts'
 import { createAccountDevices } from './account-devices.ts'
+import { portalCsrfToken, portalFailure } from './portal-endpoint.ts'
 import { AgentCenterIcon, KnowledgeBaseIcon, McpCenterIcon, SkillsCenterIcon, WorkbenchIcon } from './icons.tsx'
 import { AccountDevicesSection } from './AccountDevicesSection.tsx'
 import { AgentCenterPage } from './AgentCenterPage.tsx'
@@ -90,9 +92,9 @@ export function apply(ctx: ClientContext): void {
   const restart = (name: string): Promise<boolean> => mcp.restart(name)
   const refreshMcp = (): void => { mcp.refresh() }
   const refreshRoster = (): void => { roster.refresh() }
-  const loadSkills = async (sessionId: SessionId): Promise<readonly SkillCard[] | undefined> => {
+  const loadSkills = async (sessionId?: SessionId): Promise<readonly SkillCard[] | undefined> => {
     try {
-      const result = await ctx.remote.skills.list({ sessionId }, new AbortController().signal)
+      const result = await ctx.remote.skills.list(sessionId === undefined ? {} : { sessionId }, new AbortController().signal)
       if (!result.ok) {
         report(new Error(`${result.error.code}: ${result.error.message}`))
         return undefined
@@ -110,6 +112,39 @@ export function apply(ctx: ClientContext): void {
     } catch (error: unknown) {
       report(error)
       return undefined
+    }
+  }
+  /** Portal display overrides: the account's own layer over the platform-wide one. */
+  const loadPresentation = async (): Promise<PresentationLayers | undefined> => {
+    try {
+      const response = await fetch('/_dsh/presentation', { credentials: 'include', headers: { Accept: 'application/json' } })
+      if (!response.ok) throw new Error(await portalFailure(response))
+      const view = await response.json() as PresentationLayers
+      return { platform: view.platform, user: view.user }
+    } catch (error: unknown) {
+      report(error)
+      return undefined
+    }
+  }
+  /** Persist one display override; the original name stays the identity. */
+  const savePresentation = async (input: PresentationSaveInput): Promise<{ ok: boolean; message?: string }> => {
+    try {
+      const response = await fetch('/_dsh/presentation', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': portalCsrfToken() },
+        body: JSON.stringify({
+          kind: input.kind,
+          key: input.key,
+          displayName: input.displayName,
+          description: input.description,
+        }),
+      })
+      if (!response.ok) throw new Error(await portalFailure(response))
+      return { ok: true }
+    } catch (error: unknown) {
+      report(error)
+      return { ok: false, message: error instanceof Error ? error.message : String(error) }
     }
   }
   const openSkillFile = (sessionId: SessionId, path: string): void => {
@@ -138,15 +173,15 @@ export function apply(ctx: ClientContext): void {
     }, WorkbenchPage)
     yield ctx.slots.register({
       name: 'main', key: MCP_PANEL, locale: NS,
-      inject: (): McpCenterInjected => ({ hooks: { catalog: mcp.source }, refresh: refreshMcp, probe, restart }),
+      inject: (): McpCenterInjected => ({ hooks: { catalog: mcp.source }, refresh: refreshMcp, probe, restart, loadPresentation, savePresentation }),
     }, McpCenterPage)
     yield ctx.slots.register({
       name: 'main', key: SKILLS_PANEL, locale: NS,
-      inject: (): SkillsCenterInjected => ({ loadSkills, openSkillFile, startSession }),
+      inject: (): SkillsCenterInjected => ({ loadSkills, loadPresentation, savePresentation, openSkillFile, startSession }),
     }, SkillsCenterPage)
     yield ctx.slots.register({
       name: 'main', key: AGENTS_PANEL, locale: NS,
-      inject: (): AgentCenterInjected => ({ hooks: { roster: roster.source }, refresh: refreshRoster }),
+      inject: (): AgentCenterInjected => ({ hooks: { roster: roster.source }, refresh: refreshRoster, loadPresentation, savePresentation }),
     }, AgentCenterPage)
     yield ctx.slots.register({
       name: 'main', key: KNOWLEDGE_PANEL, locale: NS,

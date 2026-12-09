@@ -16,7 +16,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
-import type { SkillCard, SkillsCenterInjected } from './contract.ts'
+import type { PresentationLayers, SkillCard, SkillsCenterInjected } from './contract.ts'
 import { HubPage } from './HubPage.tsx'
 import css from './HubPage.module.css'
 
@@ -54,7 +54,7 @@ function catalogOrder(left: SkillCard, right: SkillCard): number {
  * @param props - Session list, catalog reader, and localized copy.
  * @returns the scope picker above the skill rows.
  */
-export function SkillsCenterPage({ useSessions, loadSkills, openSkillFile, startSession, t }: SkillsCenterPageProps) {
+export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, savePresentation, openSkillFile, startSession, t }: SkillsCenterPageProps) {
   const sessions = useSessions(state => state)
   // A blank Session has no turns, so it can neither own a skill nor appear in the picker.
   const options = useMemo(() => sessions.ids
@@ -64,22 +64,59 @@ export function SkillsCenterPage({ useSessions, loadSkills, openSkillFile, start
   const [scope, setScope] = useState<Scope>('all')
   const [catalog, setCatalog] = useState<CatalogState>(INITIAL)
   const selectedScope: Scope = scope === 'all' || options.some(option => option.id === scope) ? scope : 'all'
-  // A scope read needs one Session; `all` borrows the most recent one, whose
-  // catalog is the same set every other Session of this account sees.
-  const readId = selectedScope === 'all' ? options[0]?.id : selectedScope
+  // `all` reads the account-wide catalog, which needs no Session: a new account
+  // sees its skills before it starts one.
+  const readScope = selectedScope === 'all' ? undefined : selectedScope
   useEffect(() => {
-    if (readId === undefined) {
-      setCatalog({ status: 'ready', skills: [] })
-      return
-    }
     let cancelled = false
     setCatalog(previous => ({ status: 'loading', skills: previous.skills }))
-    void loadSkills(readId).then((skills) => {
+    void loadSkills(readScope).then((skills) => {
       if (cancelled) return
       setCatalog(skills === undefined ? { status: 'error', skills: [] } : { status: 'ready', skills })
     })
     return () => { cancelled = true }
-  }, [readId, loadSkills])
+  }, [readScope, loadSkills])
+  const [overrides, setOverrides] = useState<PresentationLayers | undefined>(undefined)
+  const [overridesRevision, setOverridesRevision] = useState(0)
+  // Display overrides live in the portal, not in SKILL.md: the account's own
+  // layer wins over the platform-wide one, and the original name stays the key.
+  useEffect(() => {
+    let cancelled = false
+    void loadPresentation().then((value) => { if (!cancelled) setOverrides(value) })
+    return () => { cancelled = true }
+  }, [loadPresentation, overridesRevision])
+  const [editing, setEditing] = useState<string | undefined>(undefined)
+  const [draftName, setDraftName] = useState('')
+  const [draftDescription, setDraftDescription] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [saveMessage, setSaveMessage] = useState('')
+  const display = (name: string): { displayName?: string; description?: string } => {
+    const displayName = overrides?.user.skill[name]?.displayName ?? overrides?.platform.skill[name]?.displayName
+    const description = overrides?.user.skill[name]?.description ?? overrides?.platform.skill[name]?.description
+    return {
+      ...displayName === undefined ? {} : { displayName },
+      ...description === undefined ? {} : { description },
+    }
+  }
+  const beginEdit = (name: string): void => {
+    const shown = display(name)
+    setEditing(name)
+    setDraftName(shown.displayName ?? '')
+    setDraftDescription(shown.description ?? '')
+    setSaveMessage('')
+  }
+  const submitDisplay = async (name: string): Promise<void> => {
+    setSaving(true)
+    const result = await savePresentation({ kind: 'skill', key: name, displayName: draftName.trim(), description: draftDescription.trim() })
+    setSaving(false)
+    if (!result.ok) {
+      setSaveMessage(result.message ?? t('skills.displayFailed'))
+      return
+    }
+    setEditing(undefined)
+    setSaveMessage('')
+    setOverridesRevision(value => value + 1)
+  }
   const owners = useMemo(() => {
     const byName = new Map<string, SessionId>()
     for (const skill of catalog.skills) {
@@ -105,23 +142,12 @@ export function SkillsCenterPage({ useSessions, loadSkills, openSkillFile, start
     ? [...catalog.skills].toSorted(catalogOrder)
     : catalog.skills.filter(skill => owners.get(skill.name) === selectedScope)
   const publish = (): void => { window.location.href = '/_dsh/publish' }
-  if (options.length === 0) {
-    return (
-      <HubPage
-        title={t('skills.title')}
-        subtitle={t('skills.subtitle')}
-        actions={<>
-          <Button variant="outline" onClick={publish}>{t('skills.publish')}</Button>
-          <Button variant="primary" onClick={startSession}>{t('skills.startSession')}</Button>
-        </>}
-      >
-        <p className={css.notice}>{t('skills.noSession')}</p>
-      </HubPage>
-    )
-  }
   return (
     <HubPage title={t('skills.title')} subtitle={t('skills.subtitle')}
-      actions={<Button variant="outline" onClick={publish}>{t('skills.publish')}</Button>}>
+      actions={<>
+        {options.length === 0 && <Button variant="primary" onClick={startSession}>{t('skills.startSession')}</Button>}
+        <Button variant="outline" onClick={publish}>{t('skills.publish')}</Button>
+      </>}>
       <label className={css.sessionPicker}>
         <span>{t('skills.scope')}</span>
         <select
@@ -142,30 +168,59 @@ export function SkillsCenterPage({ useSessions, loadSkills, openSkillFile, start
           {selectedScope === 'all' ? t('skills.empty') : t('skills.sessionEmpty')}
         </p>
       )}
+      {saveMessage !== '' && <p className={css.error}>{saveMessage}</p>}
       {visible.length > 0 && (
         <div className={css.list}>
           {visible.map(skill => {
             const path = skill.path
-            const session = selectedScope === 'all' ? owners.get(skill.name) ?? readId : selectedScope
+            const session = selectedScope === 'all' ? owners.get(skill.name) ?? options[0]?.id : selectedScope
+            const shown = display(skill.name)
             return (
               <div key={skill.name} className={css.listRow}>
                 <div className={css.rowMain}>
                   <span className={css.rowTitle}>
-                    {skill.name}
+                    {shown.displayName ?? skill.name}
+                    {shown.displayName !== undefined && <span className={css.badge}>{skill.name}</span>}
                     {isPersonal(skill) && <span className={css.badge}>{t('skills.own')}</span>}
                     {skill.provider !== undefined && <span className={css.badge}>{skill.provider}</span>}
                     <span className={css.badge}>
                       {skill.modelInvocable ? t('skills.modelInvocable') : t('skills.humanOnly')}
                     </span>
                   </span>
-                  <span className={css.rowBody}>{skill.description}</span>
+                  <span className={css.rowBody}>{shown.description ?? skill.description}</span>
                   {skill.whenToUse !== undefined && (
                     <span className={css.rowMeta}>{t('skills.whenToUseLine', { text: skill.whenToUse })}</span>
                   )}
+                  {editing === skill.name && (
+                    <div style={{ display: 'grid', gap: 6, marginTop: 8, width: '100%' }}>
+                      <label className={css.rowMeta}>
+                        {t('skills.displayName')}
+                        <input className={css.select} value={draftName} maxLength={60}
+                          placeholder={t('skills.displayNamePlaceholder')}
+                          onChange={(event) => { setDraftName(event.target.value) }} />
+                      </label>
+                      <label className={css.rowMeta}>
+                        {t('skills.descriptionLabel')}
+                        <input className={css.select} value={draftDescription} maxLength={300}
+                          placeholder={t('skills.descriptionPlaceholder')}
+                          onChange={(event) => { setDraftDescription(event.target.value) }} />
+                      </label>
+                      <span className={css.rowMeta}>{t('skills.displayHint')}</span>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <Button variant="primary" disabled={saving} onClick={() => { void submitDisplay(skill.name) }}>
+                          {saving ? t('skills.savingDisplay') : t('skills.saveDisplay')}
+                        </Button>
+                        <Button variant="outline" onClick={() => { setEditing(undefined) }}>{t('skills.cancel')}</Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                {path !== undefined && session !== undefined && (
-                  <Button variant="outline" onClick={() => { openSkillFile(session, path) }}>{t('skills.open')}</Button>
-                )}
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <Button variant="outline" onClick={() => { beginEdit(skill.name) }}>{t('skills.editDisplay')}</Button>
+                  {path !== undefined && session !== undefined && (
+                    <Button variant="outline" onClick={() => { openSkillFile(session, path) }}>{t('skills.open')}</Button>
+                  )}
+                </div>
               </div>
             )
           })}

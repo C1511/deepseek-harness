@@ -137,12 +137,51 @@ export interface McpCenterInjected {
   readonly probe: (name: string) => Promise<McpProbeOutcome>
   /** Restart one server from its current entry. */
   readonly restart: (name: string) => Promise<boolean>
+  /** Display overrides for this account and the platform; undefined when the read failed. */
+  readonly loadPresentation: () => Promise<PresentationLayers | undefined>
+  /** Persist one display override; `message` carries the reason on failure. */
+  readonly savePresentation: (input: PresentationSaveInput) => Promise<{ readonly ok: boolean; readonly message?: string }>
+}
+
+/** One object's display-only override; the original name stays the identity everywhere else. */
+export interface PresentationEntry {
+  /** Name shown in platform pages; absent shows the original name. */
+  readonly displayName?: string
+  /** Description shown in platform pages; absent shows the original description. */
+  readonly description?: string
+}
+
+/** Display overrides grouped by object kind and original key. */
+export interface PresentationOverrides {
+  readonly skill: Readonly<Record<string, PresentationEntry>>
+  readonly mcp: Readonly<Record<string, PresentationEntry>>
+  readonly agent: Readonly<Record<string, PresentationEntry>>
+}
+
+/** Both override layers: the account's own on top of the platform-wide one. */
+export interface PresentationLayers {
+  readonly platform: PresentationOverrides
+  readonly user: PresentationOverrides
+}
+
+/** One display edit submitted from a platform page. */
+export interface PresentationSaveInput {
+  /** Object kind the override belongs to. */
+  readonly kind: 'skill' | 'mcp' | 'agent'
+  /** Original name or id; the override key. */
+  readonly key: string
+  readonly displayName: string
+  readonly description: string
 }
 
 /** Injected face of the Skills center page. */
 export interface SkillsCenterInjected {
-  /** The selected Session's human-invocable skills, or undefined when the read failed. */
-  readonly loadSkills: (sessionId: SessionId) => Promise<readonly SkillCard[] | undefined>
+  /** One Session's human-invocable skills, or the account-wide catalog when `sessionId` is omitted; undefined when the read failed. */
+  readonly loadSkills: (sessionId?: SessionId) => Promise<readonly SkillCard[] | undefined>
+  /** Display overrides for this account and the platform; undefined when the read failed. */
+  readonly loadPresentation: () => Promise<PresentationLayers | undefined>
+  /** Persist one skill's display override; `message` carries the reason on failure. */
+  readonly savePresentation: (input: PresentationSaveInput) => Promise<{ readonly ok: boolean; readonly message?: string }>
   /** Open one skill's instruction file in the right Sidebar preview. */
   readonly openSkillFile: (sessionId: SessionId, path: string) => void
   /** Start a new Session from the empty state. */
@@ -155,6 +194,10 @@ export interface AgentCenterInjected {
   readonly hooks: { readonly roster: HostObservable<AgentRosterSnapshot> }
   /** Ask the Host to publish the roster again. */
   readonly refresh: () => void
+  /** Display overrides for this account and the platform; undefined when the read failed. */
+  readonly loadPresentation: () => Promise<PresentationLayers | undefined>
+  /** Persist one display override; `message` carries the reason on failure. */
+  readonly savePresentation: (input: PresentationSaveInput) => Promise<{ readonly ok: boolean; readonly message?: string }>
 }
 
 /** Injected face of the knowledge-base page. */
