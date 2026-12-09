@@ -219,9 +219,15 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
 }
 
-/** Session-addressed request for the human-invocable skill catalog. */
+/** Request for the human-invocable skill catalog; a Session narrows it to that composition. */
 export interface SkillListRequest {
-  readonly sessionId: SessionId
+  /**
+   * Session whose cwd and preset select the catalog view. Absent reads the
+   * account-wide catalog from the default directory — the same set a new
+   * Session of this account sees — so a page can list skills before any
+   * Session exists.
+   */
+  readonly sessionId?: SessionId
 }
 
 /** File-owned localized label, category and optional parent for a software skill shortcut. */

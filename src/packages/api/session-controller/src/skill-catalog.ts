@@ -70,8 +70,9 @@ export class SessionSkillCatalog extends TypertRemoteService {
   }
 
   /**
-   * List the user-invocable skills visible to one Session composition.
-   * @param request - Session identity whose cwd and preset select the catalog view.
+   * List the user-invocable skills visible to one Session composition, or the
+   * account-wide catalog when the request names no Session.
+   * @param request - Session identity whose cwd and preset select the catalog view; absent reads the default directory.
    * @param signal - caller lifetime carried by the Remote transport; admitted catalog reads retain their existing completion semantics.
    * @returns user-invocable skill metadata without loading skill bodies.
    * @throws RemoteError when the Session cannot be inspected or no registry can serve it.
@@ -81,30 +82,36 @@ export class SessionSkillCatalog extends TypertRemoteService {
     const { sessionId } = request
     let cwd: string
     let agentPreset: string | undefined
-    try {
-      using observation = await this.ctx.sessionQuery.observeSession(sessionId)
-      if (observation.projections === undefined) {
-        throw new Error('skill catalog requires a projected Session observation')
+    if (sessionId === undefined) {
+      // No Session exists yet: the account-wide catalog is the same set every
+      // Session of this account sees, so read it from the default directory.
+      cwd = this.ctx.workingDirectory.defaultDirectory
+    } else {
+      try {
+        using observation = await this.ctx.sessionQuery.observeSession(sessionId)
+        if (observation.projections === undefined) {
+          throw new Error('skill catalog requires a projected Session observation')
+        }
+        cwd = observation.projections.values.workingDirectory
+          ?? observation.header.cwd
+          ?? this.ctx.workingDirectory.defaultDirectory
+        agentPreset = observation.projections.values.agentPreset ?? undefined
+        const live = this.ctx.agents.get(sessionId)
+        if (live !== undefined) cwd = await this.ctx.workingDirectory.ensure(live, signal)
+      } catch (error: unknown) {
+        if (error instanceof SessionQueryError
+          && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') {
+          throw new RemoteError('session/not-found', `session "${sessionId}" not found`, { sessionId })
+        }
+        throw new RemoteError(
+          'gateway/internal',
+          `session "${sessionId}" could not be inspected: ${String(error)}`,
+          {},
+        )
       }
-      cwd = observation.projections.values.workingDirectory
-        ?? observation.header.cwd
-        ?? this.ctx.workingDirectory.defaultDirectory
-      agentPreset = observation.projections.values.agentPreset ?? undefined
-      const live = this.ctx.agents.get(sessionId)
-      if (live !== undefined) cwd = await this.ctx.workingDirectory.ensure(live, signal)
-    } catch (error: unknown) {
-      if (error instanceof SessionQueryError
-        && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') {
-        throw new RemoteError('session/not-found', `session "${sessionId}" not found`, { sessionId })
-      }
-      throw new RemoteError(
-        'gateway/internal',
-        `session "${sessionId}" could not be inspected: ${String(error)}`,
-        {},
-      )
     }
 
-    const live = this.ctx.agents.get(sessionId)
+    const live = sessionId === undefined ? undefined : this.ctx.agents.get(sessionId)
     const presets = this.ctx.get('agentPresets')
     const scoped = live === undefined ? undefined : presets?.serviceFor(live, 'skills')
     const skillRegistry = scoped ?? this.ctx.get('skills')
