@@ -172,3 +172,7 @@
   config:
     publicService: true
     publicSkillDir: /opt/platform-src/skills
+# 文档预览靠 workspace-files 的客户端半边注册 `file` 资源 provider；缺这一行时，
+# 任何文件预览（含 docx/pptx、技能文件）都只显示“文件资源服务不可用”。
+- id: workspace-files
+  name: "@deepseek-ai/dsh-api-workspace-files"
