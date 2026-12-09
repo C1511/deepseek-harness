@@ -1,4 +1,5 @@
 /** Workbench: platform-capability cards over the recent Session list. */
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Button, IconAgentPresetOutlineRegular, IconApiOutlineRegular, IconDatabaseOutlineRegular, IconNewChatOutlineRegular,
@@ -37,6 +38,22 @@ const RECENT_LIMIT = 6
  */
 export function WorkbenchPage({ useSessions, startSession, openSession, openPanel, t }: WorkbenchPageProps) {
   const sessions = useSessions(state => state)
+  // Admins land on the portal's management page at login; this restores the way
+  // back once they open the Workbench, without showing the entry to regular users.
+  const [isAdmin, setIsAdmin] = useState(false)
+  useEffect(() => {
+    let active = true
+    fetch('/_dsh/status', { credentials: 'include' })
+      .then(response => (response.ok ? response.json() : undefined))
+      .then((data: { user?: { role?: string } } | undefined) => {
+        if (active && data?.user?.role === 'admin') setIsAdmin(true)
+      })
+      .catch((error: unknown) => {
+        // Portal unreachable or session expired: behave like a regular account.
+        void error
+      })
+    return () => { active = false }
+  }, [])
   const recent = sessions.ids
     .flatMap(id => (sessions.byId[id] === undefined ? [] : [sessions.byId[id]]))
     .toSorted((left, right) => right.updatedAt - left.updatedAt)
@@ -52,6 +69,7 @@ export function WorkbenchPage({ useSessions, startSession, openSession, openPane
       title={t('workbench.title')}
       subtitle={t('workbench.subtitle')}
       actions={<>
+        {isAdmin && <Button variant="outline" onClick={() => { window.location.href = '/_dsh/admin' }}>{t('workbench.admin')}</Button>}
         <Button variant="outline" onClick={() => { window.location.href = '/logout' }}>{t('workbench.logout')}</Button>
         <Button variant="primary" icon={<IconNewChatOutlineRegular size={16} />} onClick={startSession}>{t('workbench.newSession')}</Button>
       </>}

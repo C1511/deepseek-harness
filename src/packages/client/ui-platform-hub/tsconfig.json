@@ -27,6 +27,9 @@
       "path": "../ui-session"
     },
     {
+      "path": "../ui-settings/tsconfig.client.json"
+    },
+    {
       "path": "../ui-sidebar"
     },
     {

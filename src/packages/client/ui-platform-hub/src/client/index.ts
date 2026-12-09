@@ -7,33 +7,39 @@
  * starts a Session whose draft asks for the `weknora_search` tool the platform
  * mounts from the WeKnora plugin, so
  * retrieval keeps running through the conversation tool rather than a new
- * browser-to-knowledge-base channel.
+ * browser-to-knowledge-base channel. The settings section of the same name
+ * edits this account's own WeKnora endpoint and credential.
  *
- * Every page is read-only. Host Remote payloads are mapped into the local
- * contracts at this boundary so the pages never depend on Host package types.
+ * Every page is read-only, except that settings section; it writes through the
+ * portal endpoint of the same origin, and the portal owns the profile block.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import type {
-  AgentCenterInjected, KnowledgeBaseInjected, McpCenterInjected, McpProbeOutcome, SkillCard, SkillsCenterInjected,
-  WorkbenchInjected,
+  AccountDevicesInjected, AgentCenterInjected, KnowledgeBaseInjected, McpCenterInjected, McpProbeOutcome,
+  SkillCard, SkillsCenterInjected, WeKnoraSettingsInjected, WorkbenchInjected,
 } from './contract.ts'
 import { createAgentRoster } from './agent-roster.ts'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
 import { createMcpCatalog } from './mcp-catalog.ts'
+import { createWeKnoraSettings } from './weknora-settings.ts'
+import { createAccountDevices } from './account-devices.ts'
 import { AgentCenterIcon, KnowledgeBaseIcon, McpCenterIcon, SkillsCenterIcon, WorkbenchIcon } from './icons.tsx'
+import { AccountDevicesSection } from './AccountDevicesSection.tsx'
 import { AgentCenterPage } from './AgentCenterPage.tsx'
 import { KnowledgeBasePage } from './KnowledgeBasePage.tsx'
 import { McpCenterPage } from './McpCenterPage.tsx'
 import { SkillsCenterPage } from './SkillsCenterPage.tsx'
+import { WeKnoraSettingsSection } from './WeKnoraSettingsSection.tsx'
 import { WorkbenchPage } from './WorkbenchPage.tsx'
 import { AGENTS_PANEL, KNOWLEDGE_PANEL, MCP_PANEL, SKILLS_PANEL, WORKBENCH_PANEL } from './panels.ts'
 import { en, zh, type PlatformHubLocaleKey } from './locales.ts'
@@ -58,7 +64,7 @@ export const inject = [
 const LOG_PREFIX = 'ui-platform-hub'
 
 /**
- * Contribute the five platform sections and their pages.
+ * Contribute the five platform sections, their pages, and the WeKnora settings section.
  * @param ctx - browser services used by these contributions.
  */
 export function apply(ctx: ClientContext): void {
@@ -69,6 +75,10 @@ export function apply(ctx: ClientContext): void {
   const mcp = createMcpCatalog(ctx.remote, report)
   ctx.effect(() => () => { void mcp.dispose() }, 'ui-platform-hub: MCP catalog lifetime')
   const roster = createAgentRoster(ctx.remote, report)
+  const weknora = createWeKnoraSettings(report)
+  ctx.effect(() => () => { weknora.dispose() }, 'ui-platform-hub: WeKnora settings lifetime')
+  const devices = createAccountDevices(report)
+  ctx.effect(() => () => { devices.dispose() }, 'ui-platform-hub: sign-in devices lifetime')
 
   const startSession = (): void => { ctx.uiWorkspace.startSession() }
   const openSession = (sessionId: SessionId): void => { ctx.uiWorkspace.openSession(sessionId) }
@@ -94,6 +104,8 @@ export function apply(ctx: ClientContext): void {
         ...skill.provider === undefined ? {} : { provider: skill.provider },
         ...skill.whenToUse === undefined ? {} : { whenToUse: skill.whenToUse },
         ...skill.path === undefined ? {} : { path: skill.path },
+        ...skill.source === undefined ? {} : { source: skill.source },
+        ...skill.updatedAt === undefined ? {} : { updatedAt: skill.updatedAt },
       }))
     } catch (error: unknown) {
       report(error)
@@ -101,7 +113,22 @@ export function apply(ctx: ClientContext): void {
     }
   }
   const openSkillFile = (sessionId: SessionId, path: string): void => {
-    ctx.sidebarRight.openResource(fileAddressFor(sessionId, undefined, path))
+    const address = fileAddressFor(sessionId, undefined, path)
+    // The right Sidebar only accepts resources inside a mounted Session pane, so
+    // open the Session first and retry briefly while its scope comes up.
+    ctx.uiWorkspace.openSession(sessionId)
+    const attempt = (remaining: number): void => {
+      try {
+        ctx.sidebarRight.openResource(address)
+      } catch (error: unknown) {
+        if (remaining === 0) {
+          report(error)
+          return
+        }
+        setTimeout(() => { attempt(remaining - 1) }, 120)
+      }
+    }
+    attempt(10)
   }
 
   ctx.slots.inject('main', function* () {
@@ -123,7 +150,11 @@ export function apply(ctx: ClientContext): void {
     }, AgentCenterPage)
     yield ctx.slots.register({
       name: 'main', key: KNOWLEDGE_PANEL, locale: NS,
-      inject: (): KnowledgeBaseInjected => ({ startKnowledgeSession }),
+      inject: (): KnowledgeBaseInjected => ({
+        startKnowledgeSession,
+        hooks: { weKnora: weknora.source },
+        reload: () => { weknora.reload() },
+      }),
     }, KnowledgeBasePage)
   })
 
@@ -149,4 +180,26 @@ export function apply(ctx: ClientContext): void {
       label: () => t('panel.knowledge'),
     }, KnowledgeBaseIcon)
   })
+
+  // 警用知识库的地址与凭据按账号配置：设置页一栏，写门户、由门户写进本账号 profile。
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section', id: 'weknora', order: 30, locale: NS,
+    label: () => t('kb.settings.nav'),
+    inject: (): WeKnoraSettingsInjected => ({
+      hooks: { weKnora: weknora.source },
+      reload: () => { weknora.reload() },
+      save: (input) => { void weknora.save(input) },
+    }),
+  }, WeKnoraSettingsSection))
+
+  // 登录设备：本人可查看该账号在哪些浏览器登录，并踢掉不再使用的设备。
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section', id: 'devices', order: 40, locale: NS,
+    label: () => t('devices.nav'),
+    inject: (): AccountDevicesInjected => ({
+      hooks: { accountDevices: devices.source },
+      reload: () => { devices.reload() },
+      revoke: (input) => { void devices.revoke(input) },
+    }),
+  }, AccountDevicesSection))
 }

@@ -310,3 +310,12 @@
   font-size: 12px;
   line-height: 18px;
 }
+
+/* Cards that stack a title, prose, and one action (empty and setup states). */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+

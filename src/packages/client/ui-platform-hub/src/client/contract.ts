@@ -105,6 +105,14 @@ export interface SkillCard {
   readonly whenToUse?: string
   /** Absolute path of the skill's instruction file, when the provider supplied one. */
   readonly path?: string
+  /**
+   * Discovery source of the winning provider. `project-dsh`, `project-agents`,
+   * `user-dsh`, `user-agents` and `runtime` mean the account authored the skill;
+   * `custom` is a deployment-provided directory and `bundled` the shipped set.
+   */
+  readonly source?: string
+  /** Instruction-file modification time in epoch milliseconds. */
+  readonly updatedAt?: number
   /** Whether the same skill is also advertised to the model. */
   readonly modelInvocable: boolean
 }
@@ -153,4 +161,98 @@ export interface AgentCenterInjected {
 export interface KnowledgeBaseInjected {
   /** Start a new Session whose draft already carries the retrieval prompt. */
   readonly startKnowledgeSession: (prompt: string) => void
+  /** The account's WeKnora configuration snapshot bound to `useWeKnora`. */
+  readonly hooks: { readonly weKnora: HostObservable<WeKnoraSettingsState> }
+  /** Read the configuration again after the page reported it unavailable. */
+  readonly reload: () => void
+}
+
+/** One account's WeKnora configuration as the portal reports it; the key itself never travels. */
+export interface WeKnoraConfigView {
+  /** Whether the account has saved a configuration. */
+  readonly configured: boolean
+  /** Saved service address. */
+  readonly baseUrl: string
+  /** Saved tenant id. */
+  readonly tenantId: string
+  /** Saved agent id. */
+  readonly agentId: string
+  /** Saved knowledge-base ids. */
+  readonly knowledgeBaseIds: readonly string[]
+  /** Whether an API key is stored for this account. */
+  readonly keyConfigured: boolean
+}
+
+/** One save request; an empty `baseUrl` clears the account's configuration. */
+export interface WeKnoraSaveInput {
+  readonly baseUrl: string
+  /** A key typed now; empty keeps the stored key. */
+  readonly apiKey: string
+  /** Delete the stored key instead of keeping it. */
+  readonly clearKey: boolean
+  readonly tenantId: string
+  readonly agentId: string
+  readonly knowledgeBaseIds: readonly string[]
+}
+
+/** The WeKnora settings page as it renders. */
+export interface WeKnoraSettingsState {
+  readonly status: 'loading' | 'ready' | 'error'
+  readonly baseUrl: string
+  readonly tenantId: string
+  readonly agentId: string
+  readonly knowledgeBaseIds: readonly string[]
+  readonly keyConfigured: boolean
+  readonly saving: boolean
+  /** Outcome of the last successful save. */
+  readonly notice: 'saved' | 'cleared' | undefined
+  readonly error: string | undefined
+}
+
+/** Injected face of the WeKnora settings page. */
+export interface WeKnoraSettingsInjected {
+  /** The account's configuration snapshot bound to `useWeKnora`. */
+  readonly hooks: { readonly weKnora: HostObservable<WeKnoraSettingsState> }
+  /** Read the configuration again. */
+  readonly reload: () => void
+  /** Persist one edit; the portal applies it to this account's profile. */
+  readonly save: (input: WeKnoraSaveInput) => void
+}
+
+/** One browser session of the signed-in account, as the portal reports it. */
+export interface AccountDevice {
+  /** Opaque short digest; the real session id never leaves the server. */
+  readonly id: string
+  /** Login time in epoch milliseconds. */
+  readonly createdAt: number
+  /** Last authenticated request in epoch milliseconds. */
+  readonly lastSeenAt: number
+  /** Client address recorded at login. */
+  readonly ip: string
+  /** Browser user agent recorded at login. */
+  readonly ua: string
+  /** Whether this entry is the browser showing the page. */
+  readonly current: boolean
+}
+
+/** The sign-in devices page as it renders. */
+export interface AccountDevicesState {
+  readonly status: 'loading' | 'ready' | 'error'
+  readonly devices: readonly AccountDevice[]
+  /** A revoke request is in flight. */
+  readonly saving: boolean
+  /** One completed revoke, until the next action. */
+  readonly notice: 'revoked' | undefined
+  /** Last failure message. */
+  readonly error: string | undefined
+}
+
+/** Injected face of the sign-in devices page. */
+export interface AccountDevicesInjected {
+  /** The account's session list bound to `useAccountDevices`. */
+  readonly hooks: { readonly accountDevices: HostObservable<AccountDevicesState> }
+  /** Read the list again. */
+  readonly reload: () => void
+  /** End one device, or every device but this one. */
+  readonly revoke: (input: { readonly id?: string; readonly all?: boolean }) => void
 }
