@@ -54,7 +54,7 @@ function catalogOrder(left: SkillCard, right: SkillCard): number {
  * @param props - Session list, catalog reader, and localized copy.
  * @returns the scope picker above the skill rows.
  */
-export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, savePresentation, uploadSkill, loadSkillText, openSkillFile, startSession, t }: SkillsCenterPageProps) {
+export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, savePresentation, uploadSkill, loadSkillText, startSession, t }: SkillsCenterPageProps) {
   const sessions = useSessions(state => state)
   // A blank Session has no turns, so it can neither own a skill nor appear in the picker.
   const options = useMemo(() => sessions.ids
@@ -235,8 +235,6 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
       {visible.length > 0 && (
         <div className={css.list}>
           {visible.map(skill => {
-            const path = skill.path
-            const session = selectedScope === 'all' ? owners.get(skill.name) ?? options[0]?.id : selectedScope
             const shown = display(skill.name)
             return (
               <div key={skill.name} className={css.listRow}>
@@ -283,9 +281,6 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
                     {previewing === skill.name ? t('skills.previewing') : t('skills.preview')}
                   </Button>
                   <Button variant="outline" onClick={() => { beginEdit(skill.name) }}>{t('skills.editDisplay')}</Button>
-                  {path !== undefined && session !== undefined && (
-                    <Button variant="outline" onClick={() => { openSkillFile(session, path) }}>{t('skills.open')}</Button>
-                  )}
                 </div>
               </div>
             )
