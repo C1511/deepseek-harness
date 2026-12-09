@@ -8,10 +8,17 @@
   HZ_VIBECODING_BASE_URL       模型网关地址（写入 llm-pi-ai.providers.*.baseURL）
   HZ_VIBECODING_MODELS         逗号分隔的模型 id 列表（替换 models 列表）
   HZ_VIBECODING_DEFAULT_MODEL  默认模型 id（替换 agent-default-model.model）
+
+重写 models 列表时一并补上 reasoningEfforts：模型菜单的「思考」开关依赖它，
+少了它 DSH 只会给客户端一份没有任何推理档位的模型目录。
 """
 import os
 import re
 import sys
+
+# 每个模型可选的思考档位：'off' 为关闭（默认），其余由客户端「思考」开关与等级菜单选择。
+# 值是该档位下发给网关的拼写；'off' 用 vLLM 的 chat_template_kwargs.enable_thinking=false 表达。
+REASONING_EFFORTS = "{ 'off': null, low: low, medium: medium, high: high }"
 
 
 def replace_base_url(text, base_url):
@@ -42,6 +49,7 @@ def replace_models(text, models):
             for model in models:
                 out.append(' ' * indent + f'- id: {model}')
                 out.append(' ' * (indent + 2) + f'name: {model}')
+                out.append(' ' * (indent + 2) + f'reasoningEfforts: {REASONING_EFFORTS}')
             replaced = True
             continue
         index += 1

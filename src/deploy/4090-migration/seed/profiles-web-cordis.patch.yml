@@ -27,28 +27,47 @@
         apiKeyEnv: HZ_VIBECODING_API_KEY
         # 部署时由 HZ_VIBECODING_BASE_URL 覆盖；未提供时保留占位地址，便于快速发现漏配。
         baseURL: http://vllm.invalid/v1
+        # 思考的开关与档位：模型菜单的「思考」开关就来自这里的 reasoningEfforts。
+        # - 内网 vLLM 用 chat_template_kwargs.enable_thinking 控制思考，故显式指定下发格式；
+        # - 思考模型会让 pi-ai 把 system 角色换成 developer，vLLM 不认，故保持 system；
+        # - reasoning: 'off' 是默认档位：新建会话默认不思考，用户在模型菜单里打开。
+        compat:
+          supportsDeveloperRole: false
+          thinkingFormat: qwen-chat-template
+          chatTemplateKwargs:
+            enable_thinking:
+              $var: thinking.enabled
+        reasoning: 'off'
         models:
-          # 思考型模型（如 Qwen3.x）需要给模型加 reasoningEfforts，并在 provider 上设
-          # reasoning；否则 pi-ai 不会下发 enable_thinking。HZ_VIBECODING_MODELS 会整段
-          # 重写 models 列表并丢掉这些字段，此时不要设置它。
+          # 每个模型都声明可选思考档位；HZ_VIBECODING_MODELS 整段重写该列表时，
+          # render-profile.py 会把同样的 reasoningEfforts 补回去。
           - id: glm-5.3-flash
             name: glm-5.3-flash
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: glm-5.3
             name: glm-5.3
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: deepseek-flash
             name: deepseek-flash
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: kimi-for-coding
             name: kimi-for-coding
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: k3-256k
             name: k3-256k
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: gpt-6.1-sol
             name: gpt-6.1-sol
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: gpt-6-sol
             name: gpt-6-sol
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: gpt-5.6-sol
             name: gpt-5.6-sol
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: gpt-6-astra
             name: gpt-6-astra
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
 - id: agent-default-model
   name: "@deepseek-ai/dsh-agent-default-model"
   config:
@@ -73,7 +92,7 @@
   name: "@deepseek-ai/dsh-agent-preset-registry"
   config:
     default: standard
-    selectedDefault: ptc
+    selectedDefault: standard
 - id: ptc-runtime
   name: "@deepseek-ai/dsh-ptc-runtime-node"
   config:
@@ -137,4 +156,4 @@
 - id: skill-office
   config:
     publicService: true
-    publicSkillDir: /opt/dsh-src/skills
+    publicSkillDir: /opt/platform-src/skills

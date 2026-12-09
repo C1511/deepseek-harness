@@ -30,33 +30,47 @@
         apiKeyEnv: HZ_VIBECODING_API_KEY
         # 部署时由 HZ_VIBECODING_BASE_URL 覆盖；未提供时保留占位地址，便于快速发现漏配。
         baseURL: http://vllm.invalid/v1
+        # 思考的开关与档位：模型菜单的「思考」开关来自这里的 reasoningEfforts。
+        # - 内网 vLLM 用 chat_template_kwargs.enable_thinking 控制思考，故显式指定下发格式；
+        # - 思考模型会让 pi-ai 把 system 角色换成 developer，vLLM 不认，故保持 system；
+        # - reasoning: 'off' 是默认档位：新建会话默认不思考，用户在模型菜单里打开。
+        compat:
+          supportsDeveloperRole: false
+          thinkingFormat: qwen-chat-template
+          chatTemplateKwargs:
+            enable_thinking:
+              $var: thinking.enabled
+        reasoning: 'off'
         models:
-          # 若内网模型是思考型（如 Qwen3.x），需要给模型加 reasoningEfforts，
-          # 并在 provider 上设 reasoning；否则 pi-ai 不会下发 enable_thinking：
-          #   reasoning: high
-          #   models:
-          #     - id: <模型 id>
-          #       reasoningEfforts: { off: , high: high }
-          #   compat: { thinkingFormat: qwen-chat-template }
-          # 注意：HZ_VIBECODING_MODELS 会整段重写 models 列表并丢掉上述字段，此时不要设置它。
+          # 每个模型都声明可选思考档位；HZ_VIBECODING_MODELS 会整段重写该列表，
+          # 渲染脚本会把同样的 reasoningEfforts 补回去。
           - id: glm-5.3-flash
             name: glm-5.3-flash
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: glm-5.3
             name: glm-5.3
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: deepseek-flash
             name: deepseek-flash
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: kimi-for-coding
             name: kimi-for-coding
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: k3-256k
             name: k3-256k
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: gpt-6.1-sol
             name: gpt-6.1-sol
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: gpt-6-sol
             name: gpt-6-sol
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: gpt-5.6-sol
             name: gpt-5.6-sol
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
           - id: gpt-6-astra
             name: gpt-6-astra
+            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }
 - id: agent-default-model
   name: "@deepseek-ai/dsh-agent-default-model"
   config:
@@ -81,7 +95,9 @@
   name: "@deepseek-ai/dsh-agent-preset-registry"
   config:
     default: standard
-    selectedDefault: ptc
+    # 新会话默认用标准模式：极简模式不带 read/write/edit 与 Office 工具，
+    # 会让 docx 生成和建技能明显变差；用户仍可在设置里自行切换。
+    selectedDefault: standard
 - id: ptc-runtime
   name: "@deepseek-ai/dsh-ptc-runtime-node"
   config:
@@ -133,6 +149,13 @@
 - id: system-prompt
   config:
     includeHarnessIdentity: false
+    # 技能落盘位置：模型只应写用户空间。程序目录（/opt/platform-src、/opt/dsh）
+    # 在镜像里只读，写进去既不会出现在工作区，也无法在门户发布。
+    personaSuffix: |-
+      技能存放规则：
+      - 用户要求“创建技能”时，写到当前工作区根目录下的 `.dsh/skills/<技能名>/SKILL.md`，需要的脚本与资源放在同一目录。
+      - 不要写入程序安装目录（如 /opt/platform-src、/opt/dsh）或 /var/lib 下的系统路径，这些位置不属于用户空间且通常只读。
+      - 个人技能如需成为平台共享技能，请提示用户在门户“申请发布个人技能”提交，由管理员审核。
 - id: harness-dev-context
   name: "@deepseek-ai/dsh-harness-dev-context"
   disabled: true
@@ -148,4 +171,4 @@
 - id: skill-office
   config:
     publicService: true
-    publicSkillDir: /opt/dsh-src/skills
+    publicSkillDir: /opt/platform-src/skills
