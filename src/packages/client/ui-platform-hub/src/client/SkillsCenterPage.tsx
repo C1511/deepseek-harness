@@ -10,7 +10,7 @@
  * activity is at or after that time, because a producing turn always records
  * activity after it writes the file.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -54,7 +54,7 @@ function catalogOrder(left: SkillCard, right: SkillCard): number {
  * @param props - Session list, catalog reader, and localized copy.
  * @returns the scope picker above the skill rows.
  */
-export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, savePresentation, openSkillFile, startSession, t }: SkillsCenterPageProps) {
+export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, savePresentation, uploadSkill, openSkillFile, startSession, t }: SkillsCenterPageProps) {
   const sessions = useSessions(state => state)
   // A blank Session has no turns, so it can neither own a skill nor appear in the picker.
   const options = useMemo(() => sessions.ids
@@ -67,6 +67,9 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
   // `all` reads the account-wide catalog, which needs no Session: a new account
   // sees its skills before it starts one.
   const readScope = selectedScope === 'all' ? undefined : selectedScope
+  const [catalogRevision, setCatalogRevision] = useState(0)
+  const [uploading, setUploading] = useState(false)
+  const fileInput = useRef<HTMLInputElement | null>(null)
   useEffect(() => {
     let cancelled = false
     setCatalog(previous => ({ status: 'loading', skills: previous.skills }))
@@ -75,7 +78,7 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
       setCatalog(skills === undefined ? { status: 'error', skills: [] } : { status: 'ready', skills })
     })
     return () => { cancelled = true }
-  }, [readScope, loadSkills])
+  }, [readScope, loadSkills, catalogRevision])
   const [overrides, setOverrides] = useState<PresentationLayers | undefined>(undefined)
   const [overridesRevision, setOverridesRevision] = useState(0)
   // Display overrides live in the portal, not in SKILL.md: the account's own
@@ -117,6 +120,30 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
     setSaveMessage('')
     setOverridesRevision(value => value + 1)
   }
+  const onUploadFiles = async (files: readonly File[]): Promise<void> => {
+    if (files.length === 0) return
+    const first = files[0] as File & { webkitRelativePath?: string }
+    const root = first.webkitRelativePath?.split('/')[0] ?? ''
+    if (root === '') {
+      setSaveMessage(t('skills.uploadPick'))
+      return
+    }
+    setUploading(true)
+    try {
+      const payload = await Promise.all(files.map(async (file) => {
+        const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath ?? file.name
+        const bytes = new Uint8Array(await file.arrayBuffer())
+        let binary = ''
+        for (const byte of bytes) binary += String.fromCharCode(byte)
+        return { path: path.split('/').slice(1).join('/'), data: btoa(binary) }
+      }))
+      const result = await uploadSkill({ name: root.toLowerCase(), files: payload })
+      setSaveMessage(result.ok ? t('skills.uploadOk') : result.message ?? t('skills.uploadFailed'))
+      if (result.ok) setCatalogRevision(value => value + 1)
+    } finally {
+      setUploading(false)
+    }
+  }
   const owners = useMemo(() => {
     const byName = new Map<string, SessionId>()
     for (const skill of catalog.skills) {
@@ -146,8 +173,23 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
     <HubPage title={t('skills.title')} subtitle={t('skills.subtitle')}
       actions={<>
         {options.length === 0 && <Button variant="primary" onClick={startSession}>{t('skills.startSession')}</Button>}
+        <Button variant="outline" disabled={uploading} onClick={() => { fileInput.current?.click() }}>
+          {uploading ? t('skills.uploading') : t('skills.upload')}
+        </Button>
         <Button variant="outline" onClick={publish}>{t('skills.publish')}</Button>
       </>}>
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        style={{ display: 'none' }}
+        {...{ webkitdirectory: '' }}
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? [])
+          event.target.value = ''
+          void onUploadFiles(files)
+        }}
+      />
       <label className={css.sessionPicker}>
         <span>{t('skills.scope')}</span>
         <select

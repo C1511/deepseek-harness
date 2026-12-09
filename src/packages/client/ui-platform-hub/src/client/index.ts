@@ -26,8 +26,8 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import type {
   AccountDevicesInjected, AgentCenterInjected, KnowledgeBaseInjected, McpCenterInjected, McpProbeOutcome,
-  PresentationLayers, PresentationSaveInput, SkillCard, SkillsCenterInjected, WeKnoraSettingsInjected,
-  WorkbenchInjected,
+  ObjectPublishInput, PortalActionResult, PresentationLayers, PresentationSaveInput, SkillCard, SkillUploadFile,
+  SkillsCenterInjected, WeKnoraSettingsInjected, WorkbenchInjected,
 } from './contract.ts'
 import { createAgentRoster } from './agent-roster.ts'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
@@ -147,6 +147,38 @@ export function apply(ctx: ClientContext): void {
       return { ok: false, message: error instanceof Error ? error.message : String(error) }
     }
   }
+  /** Write an uploaded skill folder into this account's workspace skills. */
+  const uploadSkill = async (input: { name: string; files: readonly SkillUploadFile[] }): Promise<PortalActionResult> => {
+    try {
+      const response = await fetch('/_dsh/skills/upload', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': portalCsrfToken() },
+        body: JSON.stringify({ name: input.name, files: input.files }),
+      })
+      if (!response.ok) throw new Error(await portalFailure(response))
+      return { ok: true }
+    } catch (error: unknown) {
+      report(error)
+      return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    }
+  }
+  /** Submit one MCP or agent definition for platform review. */
+  const requestPublish = (kind: 'mcp' | 'agent') => async (input: ObjectPublishInput): Promise<PortalActionResult> => {
+    try {
+      const response = await fetch('/_dsh/publish/request-object', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': portalCsrfToken() },
+        body: JSON.stringify({ kind, ...input }),
+      })
+      if (!response.ok) throw new Error(await portalFailure(response))
+      return { ok: true }
+    } catch (error: unknown) {
+      report(error)
+      return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    }
+  }
   const openSkillFile = (sessionId: SessionId, path: string): void => {
     const address = fileAddressFor(sessionId, undefined, path)
     // The right Sidebar only accepts resources inside a mounted Session pane, so
@@ -173,15 +205,15 @@ export function apply(ctx: ClientContext): void {
     }, WorkbenchPage)
     yield ctx.slots.register({
       name: 'main', key: MCP_PANEL, locale: NS,
-      inject: (): McpCenterInjected => ({ hooks: { catalog: mcp.source }, refresh: refreshMcp, probe, restart, loadPresentation, savePresentation }),
+      inject: (): McpCenterInjected => ({ hooks: { catalog: mcp.source }, refresh: refreshMcp, probe, restart, loadPresentation, savePresentation, requestPublish: requestPublish('mcp') }),
     }, McpCenterPage)
     yield ctx.slots.register({
       name: 'main', key: SKILLS_PANEL, locale: NS,
-      inject: (): SkillsCenterInjected => ({ loadSkills, loadPresentation, savePresentation, openSkillFile, startSession }),
+      inject: (): SkillsCenterInjected => ({ loadSkills, loadPresentation, savePresentation, uploadSkill, openSkillFile, startSession }),
     }, SkillsCenterPage)
     yield ctx.slots.register({
       name: 'main', key: AGENTS_PANEL, locale: NS,
-      inject: (): AgentCenterInjected => ({ hooks: { roster: roster.source }, refresh: refreshRoster, loadPresentation, savePresentation }),
+      inject: (): AgentCenterInjected => ({ hooks: { roster: roster.source }, refresh: refreshRoster, loadPresentation, savePresentation, requestPublish: requestPublish('agent') }),
     }, AgentCenterPage)
     yield ctx.slots.register({
       name: 'main', key: KNOWLEDGE_PANEL, locale: NS,

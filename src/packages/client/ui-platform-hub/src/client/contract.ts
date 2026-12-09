@@ -141,6 +141,8 @@ export interface McpCenterInjected {
   readonly loadPresentation: () => Promise<PresentationLayers | undefined>
   /** Persist one display override; `message` carries the reason on failure. */
   readonly savePresentation: (input: PresentationSaveInput) => Promise<{ readonly ok: boolean; readonly message?: string }>
+  /** Submit this account's definition for platform review. */
+  readonly requestPublish: (input: ObjectPublishInput) => Promise<PortalActionResult>
 }
 
 /** One object's display-only override; the original name stays the identity everywhere else. */
@@ -174,6 +176,18 @@ export interface PresentationSaveInput {
   readonly description: string
 }
 
+/** One uploaded skill file; `data` is base64. */
+export interface SkillUploadFile {
+  readonly path: string
+  readonly data: string
+}
+
+/** Result of a portal write triggered from a platform page. */
+export interface PortalActionResult {
+  readonly ok: boolean
+  readonly message?: string
+}
+
 /** Injected face of the Skills center page. */
 export interface SkillsCenterInjected {
   /** One Session's human-invocable skills, or the account-wide catalog when `sessionId` is omitted; undefined when the read failed. */
@@ -182,6 +196,8 @@ export interface SkillsCenterInjected {
   readonly loadPresentation: () => Promise<PresentationLayers | undefined>
   /** Persist one skill's display override; `message` carries the reason on failure. */
   readonly savePresentation: (input: PresentationSaveInput) => Promise<{ readonly ok: boolean; readonly message?: string }>
+  /** Write an uploaded skill folder into this account's workspace skills. */
+  readonly uploadSkill: (input: { readonly name: string; readonly files: readonly SkillUploadFile[] }) => Promise<PortalActionResult>
   /** Open one skill's instruction file in the right Sidebar preview. */
   readonly openSkillFile: (sessionId: SessionId, path: string) => void
   /** Start a new Session from the empty state. */
@@ -198,6 +214,15 @@ export interface AgentCenterInjected {
   readonly loadPresentation: () => Promise<PresentationLayers | undefined>
   /** Persist one display override; `message` carries the reason on failure. */
   readonly savePresentation: (input: PresentationSaveInput) => Promise<{ readonly ok: boolean; readonly message?: string }>
+  /** Submit this account's definition for platform review. */
+  readonly requestPublish: (input: ObjectPublishInput) => Promise<PortalActionResult>
+}
+
+/** One MCP or agent release request: the definition plus the name shown on the platform. */
+export interface ObjectPublishInput {
+  readonly payload: Record<string, unknown>
+  readonly displayName: string
+  readonly description: string
 }
 
 /** Injected face of the knowledge-base page. */

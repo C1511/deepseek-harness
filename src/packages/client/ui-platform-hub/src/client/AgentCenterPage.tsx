@@ -6,6 +6,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { AgentCenterInjected, PresentationLayers } from './contract.ts'
 import { DisplayEditor } from './DisplayEditor.tsx'
+import { PublishRequestForm } from './PublishRequestForm.tsx'
 import { HubPage } from './HubPage.tsx'
 import css from './HubPage.module.css'
 
@@ -17,8 +18,9 @@ export type AgentCenterPageProps = PropsRuntime<'main'> & InjectFace<AgentCenter
  * @param props - roster snapshot, refresh action, and localized copy.
  * @returns the preset rows with their readiness.
  */
-export function AgentCenterPage({ useRoster, refresh, loadPresentation, savePresentation, t }: AgentCenterPageProps) {
+export function AgentCenterPage({ useRoster, refresh, loadPresentation, savePresentation, requestPublish, t }: AgentCenterPageProps) {
   const roster = useRoster(snapshot => snapshot)
+  const [requesting, setRequesting] = useState(false)
   const [overrides, setOverrides] = useState<PresentationLayers | undefined>(undefined)
   const [revision, setRevision] = useState(0)
   // Display overrides live in the portal; the preset id stays the identity.
@@ -39,8 +41,12 @@ export function AgentCenterPage({ useRoster, refresh, loadPresentation, savePres
     <HubPage
       title={t('agents.title')}
       subtitle={t('agents.subtitle')}
-      actions={<Button variant="outline" onClick={refresh}>{t('common.refresh')}</Button>}
+      actions={<>
+        <Button variant="outline" onClick={() => { setRequesting(value => !value) }}>{t('publishRequest.open')}</Button>
+        <Button variant="outline" onClick={refresh}>{t('common.refresh')}</Button>
+      </>}
     >
+      {requesting && <PublishRequestForm kind="agent" submit={requestPublish} t={t} />}
       <p className={css.inlineNotice}>{t('agents.readOnlyNote')}</p>
       {roster.status === 'loading' && <p className={css.notice}>{t('agents.loading')}</p>}
       {roster.status === 'error' && <p className={css.error}>{roster.message ?? t('agents.error')}</p>}

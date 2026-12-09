@@ -6,6 +6,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { McpCenterInjected, McpProbeOutcome, McpServerCard, McpServerState, PresentationLayers } from './contract.ts'
 import { DisplayEditor } from './DisplayEditor.tsx'
+import { PublishRequestForm } from './PublishRequestForm.tsx'
 import { HubPage } from './HubPage.tsx'
 import type { PlatformHubLocaleKey } from './locales.ts'
 import css from './HubPage.module.css'
@@ -81,8 +82,9 @@ function noticeOf(notice: RowNotice, t: PropsLocale<'platformHub'>['t']): { read
  * @param props - catalog snapshot, probe and restart actions, and localized copy.
  * @returns the server rows with per-row operations.
  */
-export function McpCenterPage({ useCatalog, refresh, probe, restart, loadPresentation, savePresentation, t }: McpCenterPageProps) {
+export function McpCenterPage({ useCatalog, refresh, probe, restart, loadPresentation, savePresentation, requestPublish, t }: McpCenterPageProps) {
   const catalog = useCatalog(snapshot => snapshot)
+  const [requesting, setRequesting] = useState(false)
   const [overrides, setOverrides] = useState<PresentationLayers | undefined>(undefined)
   const [revision, setRevision] = useState(0)
   // Display overrides live in the portal; the server name stays the identity.
@@ -117,8 +119,12 @@ export function McpCenterPage({ useCatalog, refresh, probe, restart, loadPresent
     <HubPage
       title={t('mcp.title')}
       subtitle={t('mcp.subtitle')}
-      actions={<Button variant="outline" onClick={refresh}>{t('common.refresh')}</Button>}
+      actions={<>
+        <Button variant="outline" onClick={() => { setRequesting(value => !value) }}>{t('publishRequest.open')}</Button>
+        <Button variant="outline" onClick={refresh}>{t('common.refresh')}</Button>
+      </>}
     >
+      {requesting && <PublishRequestForm kind="mcp" submit={requestPublish} t={t} />}
       {catalog.status === 'loading' && <p className={css.notice}>{t('mcp.loading')}</p>}
       {catalog.status === 'error' && <p className={css.error}>{catalog.message ?? t('mcp.error')}</p>}
       {catalog.status !== 'loading' && catalog.servers.length === 0 && catalog.status === 'ready'
