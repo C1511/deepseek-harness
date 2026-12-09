@@ -653,8 +653,12 @@ export async function createPortal() {
           return sendJson(res, 200, result)
         }
         if (path === '/_dsh/admin/pending/approve') {
-          const result = await platform.approveSkillRequest(body.id, session.user.name)
-          store.audit({ action: 'platform-skill-approve', result: 'ok', actor: session.user.name, detail: String(body.id ?? '') })
+          const pendingItem = platform.pendingSnapshot().find(entry => entry.id === body.id)
+          const objectRequest = pendingItem?.kind === 'mcp' || pendingItem?.kind === 'agent'
+          const result = objectRequest
+            ? await platform.approveObjectRequest(body.id, session.user.name)
+            : await platform.approveSkillRequest(body.id, session.user.name)
+          store.audit({ action: 'platform-request-approve', result: 'ok', actor: session.user.name, detail: String(body.id ?? '') })
           return sendJson(res, 200, result)
         }
         if (path === '/_dsh/admin/pending/reject') {
@@ -709,6 +713,86 @@ export async function createPortal() {
       } catch (err) {
         store.audit({ action: 'platform-skill-request', result: 'fail', actor: session.user.name, detail: String(form.name ?? '') })
         return redirect(res, `/_dsh/publish?error=${encodeURIComponent(err.message || '申请失败')}`)
+      }
+    }
+
+    // 上传个人技能：写进该账号工作区的 .dsh/skills/<name>/，会话内立即可见。
+    if (path === '/_dsh/skills/upload' && req.method === 'POST') {
+      if (!session) return sendJson(res, 401, { error: 'unauthorized' })
+      let body
+      try {
+        body = JSON.parse(await readBody(req, 8 * 1024 * 1024))
+      } catch {
+        return sendJson(res, 400, { error: 'invalid-json', message: '请求内容无效或过大。' })
+      }
+      const headerToken = req.headers['x-csrf-token']
+      if (!csrfMatches(typeof headerToken === 'string' ? headerToken : body?.csrf_token, session.session.csrf)) {
+        return sendJson(res, 403, { error: 'csrf', message: '页面已过期，请刷新后重试。' })
+      }
+      const name = String(body?.name ?? '').trim()
+      if (!/^[a-z0-9][a-z0-9-]{1,63}$/u.test(name)) {
+        return sendJson(res, 400, { error: 'invalid', message: '技能名只能用小写字母、数字和连字符，2-64 位。' })
+      }
+      const files = Array.isArray(body?.files) ? body.files : []
+      if (files.length === 0) return sendJson(res, 400, { error: 'invalid', message: '没有要上传的文件。' })
+      if (files.length > 50) return sendJson(res, 400, { error: 'invalid', message: '文件数量不能超过 50 个。' })
+      let total = 0
+      const decoded = []
+      for (const entry of files) {
+        const rel = String(entry?.path ?? '').replaceAll('\\', '/').trim()
+        if (rel === '' || rel.startsWith('/') || rel.split('/').some((part) => part === '' || part === '..' || part.startsWith('.'))) {
+          return sendJson(res, 400, { error: 'invalid', message: `文件路径不合法：${rel}` })
+        }
+        const data = String(entry?.data ?? '')
+        const size = Math.floor(data.length * 3 / 4)
+        if (size > 512 * 1024) return sendJson(res, 400, { error: 'invalid', message: `文件过大：${rel}` })
+        total += size
+        if (total > 5 * 1024 * 1024) return sendJson(res, 400, { error: 'invalid', message: '技能总大小不能超过 5MB。' })
+        decoded.push({ rel, buffer: Buffer.from(data, 'base64') })
+      }
+      if (!decoded.some((entry) => entry.rel === 'SKILL.md')) {
+        return sendJson(res, 400, { error: 'invalid', message: '技能目录必须包含根级 SKILL.md。' })
+      }
+      const target = joinPath(config.usersDir, session.user.uuid, 'workspace', '.dsh', 'skills', name)
+      const exists = await fsp.access(target).then(() => true).catch(() => false)
+      if (exists) return sendJson(res, 409, { error: 'exists', message: '同名技能已存在，请改名或先在会话里删除。' })
+      for (const entry of decoded) {
+        const parts = entry.rel.split('/')
+        const file = joinPath(target, ...parts)
+        await fsp.mkdir(joinPath(target, ...parts.slice(0, -1)), { recursive: true })
+        await fsp.writeFile(file, entry.buffer)
+      }
+      store.audit({ action: 'skill-upload', result: 'ok', user: session.user.name, detail: name, ip: clientIp(req), ua: userAgent(req) })
+      return sendJson(res, 200, { ok: true, name })
+    }
+
+    // MCP / 智能体发布申请：payload 由用户在平台中心填写。
+    if (path === '/_dsh/publish/request-object' && req.method === 'POST') {
+      if (!session) return sendJson(res, 401, { error: 'unauthorized' })
+      let body
+      try {
+        body = JSON.parse(await readBody(req, 64 * 1024))
+      } catch {
+        return sendJson(res, 400, { error: 'invalid-json', message: '请求内容无效。' })
+      }
+      const headerToken = req.headers['x-csrf-token']
+      if (!csrfMatches(typeof headerToken === 'string' ? headerToken : body?.csrf_token, session.session.csrf)) {
+        return sendJson(res, 403, { error: 'csrf', message: '页面已过期，请刷新后重试。' })
+      }
+      try {
+        const result = await platform.requestObject({
+          user: session.user,
+          kind: body?.kind,
+          payload: body?.payload,
+          displayName: body?.displayName,
+          description: body?.description,
+        })
+        store.audit({ action: 'platform-object-request', result: 'ok', actor: session.user.name, detail: `${body?.kind}:${result.id}` })
+        return sendJson(res, 200, result)
+      } catch (err) {
+        const status = Number.isInteger(err?.status) ? err.status : 500
+        if (status >= 500) log.error('提交发布申请失败', { user: session.user.name, error: err.message })
+        return sendJson(res, status, { error: status === 400 ? 'invalid' : 'internal', message: err.message })
       }
     }
 

@@ -362,6 +362,62 @@ export class PlatformResources {
     return this.#publish(actor, `通过发布申请：${item.name}（${item.user}）`)
   }
 
+  /**
+   * 提交一条 MCP/智能体发布申请。
+   * @param {{user: object, kind: 'mcp'|'agent', payload: object, displayName?: string, description?: string}} input - 申请内容。
+   * @returns {Promise<{ok: boolean, id: string}>} 申请结果。
+   */
+  async requestObject({ user, kind, payload, displayName = '', description = '' }) {
+    if (!user?.uuid) throw badRequest('用户不存在')
+    if (kind !== 'mcp' && kind !== 'agent') throw badRequest('对象类型不合法')
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) throw badRequest('配置内容不合法')
+    const key = String(kind === 'mcp' ? payload.name ?? '' : payload.id ?? payload.name ?? '').trim()
+    if (key === '' || key.length > 120) throw badRequest('名称不合法')
+    if (this.pending.some((item) => item.status === 'pending' && item.user === user.name && item.kind === kind && item.key === key)) {
+      throw badRequest('该对象已有待审核申请')
+    }
+    const id = `obj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    this.pending.push({
+      id,
+      kind,
+      key,
+      user: user.name,
+      name: key,
+      displayName: String(displayName ?? '').slice(0, 60),
+      description: String(description ?? '').slice(0, 300),
+      payload,
+      at: new Date().toISOString(),
+      status: 'pending',
+    })
+    await this.#savePending()
+    return { ok: true, id }
+  }
+
+  /**
+   * 通过一条 MCP/智能体申请，合并进平台配置并发布。
+   * @param {string} id - 申请 id。
+   * @param {string} actor - 操作的管理员。
+   * @returns {Promise<object>} 发布结果。
+   */
+  async approveObjectRequest(id, actor = 'admin') {
+    const item = this.pending.find((entry) => entry.id === id)
+    if (!item || item.status !== 'pending') throw badRequest('申请不存在或已处理')
+    if (item.kind === 'mcp') {
+      if (this.mcp.some((server) => server.name === item.key)) throw badRequest('平台已有同名 MCP，请先删除后再通过申请')
+      await this.setMcp([...this.mcp, item.payload], actor)
+    } else if (item.kind === 'agent') {
+      if (this.agents.some((agent) => agent.id === item.key)) throw badRequest('平台已有同 id 智能体，请先删除后再通过申请')
+      await this.setAgents([...this.agents, item.payload], actor)
+    } else {
+      throw badRequest('该申请不是 MCP/智能体类型')
+    }
+    item.status = 'approved'
+    item.actor = actor
+    item.decidedAt = new Date().toISOString()
+    await this.#savePending()
+    return { ok: true, kind: item.kind, key: item.key }
+  }
+
   /** 管理员拒绝申请。 */
   async rejectSkillRequest(id, actor = 'admin', note = '') {
     const item = this.pending.find((entry) => entry.id === id)
@@ -379,7 +435,7 @@ export class PlatformResources {
   pendingSnapshot() {
     return this.pending
       .filter((item) => item.status === 'pending')
-      .map(({ id, user, name, source, at }) => ({ id, user, name, source, at }))
+      .map(({ id, user, kind, name, key, source, at }) => ({ id, user, kind: kind ?? 'skill', name: name ?? key, source: source ?? '', key: key ?? name, at }))
   }
 
   /** 某个用户自己的申请记录（用户页）。 */
@@ -388,7 +444,7 @@ export class PlatformResources {
       .filter((item) => item.user === userName)
       .slice(-20)
       .reverse()
-      .map(({ id, name, source, at, status, note }) => ({ id, name, source, at, status, note }))
+      .map(({ id, kind, name, key, source, at, status, note }) => ({ id, kind: kind ?? 'skill', name: name ?? key, source: source ?? '', at, status, note }))
   }
 
   /** 发布历史（最新在前）。 */
