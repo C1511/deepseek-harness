@@ -87,6 +87,9 @@ async function main() {
     ADMIN_HOST: '127.0.0.1',
     LOG_LEVEL: 'warn',
     NODE_ENV: 'test',
+    // 模型接入：受管区块要据此下发 provider 配置与思考档位。
+    HZ_VIBECODING_BASE_URL: 'http://vllm.test/v1',
+    HZ_VIBECODING_MODELS: 'test-model-a,test-model-b',
   }
 
   const child = spawn(process.execPath, [path.join(portalDir, 'src', 'main.mjs')], {
@@ -398,6 +401,8 @@ async function main() {
     assert(template.includes('mcp-manager') && template.includes('http://hive.internal/mcp'), '模板缺少平台 MCP')
     assert(template.includes('platform-preset-1') && template.includes('daily-legal'), '模板缺少平台智能体槽位')
     assert(template.includes('>>> platform-resources') && template.includes('<<< platform-resources'), '模板受管区块标记缺失')
+    assert(template.includes('id: llm-pi-ai') && template.includes('http://vllm.test/v1'), '模板缺少内网模型 provider')
+    assert(template.includes('reasoningEfforts') && template.includes("thinking.enabled"), '模板缺少思考开关档位')
 
     // 13.1 二进制技能（base64）
     const binary = Buffer.from([0, 1, 2, 255])
@@ -479,7 +484,96 @@ async function main() {
     })
     assert(deletedSkill.status === 200, `删除技能返回 ${deletedSkill.status}`)
 
-    // 14. 登出
+    // 13.4 警用知识库：每个账号各自配置，写进自己的 profile
+    const aliceProfileDir = path.join(dataRoot, 'users', aliceUuid, 'home', 'profiles', 'web')
+    await fsp.mkdir(aliceProfileDir, { recursive: true })
+    const aliceProfileFile = path.join(aliceProfileDir, 'cordis.patch.yml')
+    await fsp.writeFile(aliceProfileFile, '- id: workspace-controller\n  config:\n    documentsDirectory: /workspace\n')
+
+    const kbBefore = await (await fetch(`${ORIGIN}/_dsh/weknora`, { headers: { Cookie: jar.header() } })).json()
+    assert(kbBefore.configured === false && kbBefore.baseUrl === '', '未配置时应报告未启用')
+
+    const kbBadCsrf = await fetch(`${ORIGIN}/_dsh/weknora`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: jar.header() },
+      body: JSON.stringify({ csrf_token: 'wrong', baseUrl: 'http://kb.internal:8080' }),
+    })
+    assert(kbBadCsrf.status === 403, `知识库配置错误 CSRF 应 403，实际 ${kbBadCsrf.status}`)
+
+    const kbSaved = await fetch(`${ORIGIN}/_dsh/weknora`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: jar.header(), 'X-CSRF-Token': jar.get('dsh_csrf') },
+      body: JSON.stringify({ baseUrl: 'http://kb.internal:8080', apiKey: 'alice-key', knowledgeBaseIds: ['kb-1'] }),
+    })
+    assert(kbSaved.status === 200, `保存知识库配置返回 ${kbSaved.status}`)
+    const kbAfter = await (await fetch(`${ORIGIN}/_dsh/weknora`, { headers: { Cookie: jar.header() } })).json()
+    assert(kbAfter.configured === true && kbAfter.baseUrl === 'http://kb.internal:8080', '保存后地址不一致')
+    assert(kbAfter.keyConfigured === true && kbAfter.apiKey === undefined, 'Key 不应回传')
+    const aliceProfile = await fsp.readFile(aliceProfileFile, 'utf8')
+    assert(aliceProfile.includes('id: weknora') && aliceProfile.includes('baseUrl: "http://kb.internal:8080"'), '知识库配置未写入 profile')
+
+    const bobView = await (await fetch(`${ORIGIN}/_dsh/weknora`, { headers: { Cookie: bobJar.header() } })).json()
+    assert(bobView.configured === false, '其他账号不应看到 alice 的知识库配置')
+
+    const kbCleared = await fetch(`${ORIGIN}/_dsh/weknora`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: jar.header(), 'X-CSRF-Token': jar.get('dsh_csrf') },
+      body: JSON.stringify({ baseUrl: '' }),
+    })
+    assert(kbCleared.status === 200, `清除知识库配置返回 ${kbCleared.status}`)
+    assert(!(await fsp.readFile(aliceProfileFile, 'utf8')).includes('id: weknora'), '清除后 profile 仍有知识库行')
+
+    // 14. 登录设备：同一账号第二台设备登录后可被当前设备踢掉
+    const secondJar = cookieJar()
+    const secondPage = await fetch(`${ORIGIN}/login`)
+    secondJar.absorb(secondPage)
+    const secondCsrf = /name="csrf_token" value="([^"]+)"/.exec(await secondPage.text())?.[1]
+    assert(secondCsrf, '第二台设备登录页缺少 CSRF 字段')
+    const secondLogin = await fetch(`${ORIGIN}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: secondJar.header() },
+      body: new URLSearchParams({
+        csrf_token: secondCsrf,
+        username: 'alice',
+        password: 'Gov@2026pass',
+        captcha: 'ABCD',
+      }),
+      redirect: 'manual',
+    })
+    assert(secondLogin.status === 302, `第二台设备登录应 302，实际 ${secondLogin.status}`)
+    secondJar.absorb(secondLogin)
+
+    const devicesView = await (await fetch(`${ORIGIN}/_dsh/sessions`, { headers: { Cookie: jar.header() } })).json()
+    assert(Array.isArray(devicesView.sessions) && devicesView.sessions.length >= 2,
+      `应列出多个登录会话，实际 ${devicesView.sessions?.length}`)
+    assert(devicesView.sessions.filter((entry) => entry.current).length === 1, '当前设备应唯一')
+    const otherEntry = devicesView.sessions.find((entry) => !entry.current)
+    assert(otherEntry && typeof otherEntry.id === 'string', '缺少可退出的其它设备')
+    assert(otherEntry.sid === undefined, '会话列表不应回传真实 sid')
+
+    const revokeBadCsrf = await fetch(`${ORIGIN}/_dsh/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: jar.header(), 'X-CSRF-Token': 'wrong' },
+      body: JSON.stringify({ id: otherEntry.id }),
+    })
+    assert(revokeBadCsrf.status === 403, `退出设备错误 CSRF 应 403，实际 ${revokeBadCsrf.status}`)
+
+    const revoked = await fetch(`${ORIGIN}/_dsh/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: jar.header(), 'X-CSRF-Token': jar.get('dsh_csrf') },
+      body: JSON.stringify({ id: otherEntry.id }),
+    })
+    assert(revoked.status === 200, `退出设备返回 ${revoked.status}`)
+    const afterRevoke = await revoked.json()
+    assert(afterRevoke.sessions.length === devicesView.sessions.length - 1, '退出后会话数未减少')
+    assert(afterRevoke.sessions.every((entry) => entry.current), '退出后不应残留其它设备')
+
+    const secondAuth = await fetch(`${ORIGIN}/_dsh/auth`, {
+      headers: { Cookie: secondJar.header(), 'X-Original-URI': '/u/alice/' },
+    })
+    assert(secondAuth.status === 401, `被退出的设备应失效，实际 ${secondAuth.status}`)
+
+    // 15. 登出
     const logoutPage = await fetch(`${ORIGIN}/logout`, { headers: { Cookie: jar.header() } })
     assert(logoutPage.status === 200 && (await logoutPage.text()).includes('确认退出'), '登出确认页渲染失败')
     const sessionCookie = jar.get('dsh_portal_session')
@@ -497,7 +591,7 @@ async function main() {
     })
     assert(afterLogout.status === 401, `登出后会话应失效，实际 ${afterLogout.status}`)
 
-    console.log('冒烟测试通过：登录 / 启动页 / 换 Cookie / 跨用户拒绝 / 滚动升级 / 强制改密 / 删除账号 / 平台资源 / 审计 / 登出')
+    console.log('冒烟测试通过：登录 / 启动页 / 换 Cookie / 跨用户拒绝 / 滚动升级 / 强制改密 / 删除账号 / 平台资源 / 审计 / 登录设备 / 登出')
   } catch (err) {
     console.error(`冒烟测试失败：${err.message}`)
     if (output) console.error(`--- portal 输出 ---\n${output}`)

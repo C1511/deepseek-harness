@@ -326,8 +326,8 @@ export class Scheduler {
       if (await migrateProfileFile(profile)) {
         log.info('已迁移用户 profile', { user: user.name })
       }
-      // 平台共享资源区块：技能 provider、平台 MCP 与智能体预设
-      if (await this.platform.applyToProfile(profile)) {
+      // 平台共享资源区块：技能 provider、平台 MCP、智能体预设，以及该账号自己的警用知识库
+      if (await this.platform.applyToUser(user)) {
         log.info('已写入平台资源区块', { user: user.name })
       }
       await fsp.chown(profile, this.config.dshUid, this.config.dshGid)
@@ -341,14 +341,6 @@ export class Scheduler {
       await fsp.chmod(this.config.vllmKeyFile, 0o400)
     } catch {
       /* 文件不存在或平台不支持 chown，忽略 */
-    }
-
-    // 知识库密钥可选：未配置时容器里没有该文件，profile 也不会引用
-    try {
-      await fsp.chown(this.config.weknoraKeyFile, this.config.dshUid, this.config.dshGid)
-      await fsp.chmod(this.config.weknoraKeyFile, 0o400)
-    } catch {
-      /* 未配置知识库密钥，忽略 */
     }
 
     for (const dir of [base, home, workspace]) {
@@ -381,12 +373,6 @@ export class Scheduler {
       binds.push(`${this.config.vllmKeyFile}:/run/secrets/vllm.key:ro`)
     } catch {
       log.warn('未找到模型密钥文件，容器将不会挂载 /run/secrets/vllm.key', { file: this.config.vllmKeyFile })
-    }
-    try {
-      await fsp.access(this.config.weknoraKeyFile)
-      binds.push(`${this.config.weknoraKeyFile}:/run/secrets/weknora.key:ro`)
-    } catch {
-      /* 未配置知识库密钥：不挂载，WeKnora 工具按无鉴权方式访问 */
     }
 
     const env = [

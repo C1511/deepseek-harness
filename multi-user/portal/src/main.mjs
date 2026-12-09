@@ -5,6 +5,7 @@
  *  - 管理侧：127.0.0.1:3101 上的 /_admin/*（Bearer 令牌，供 userctl 调用）
  */
 import http from 'node:http'
+import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { join as joinPath } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -138,6 +139,54 @@ function hardenDshCookie(cookie) {
   return value
 }
 
+/** 4xx 输入错误：写进审计后原样回给设置页。 */
+function invalidInput(message) {
+  const error = new Error(message)
+  error.status = 400
+  return error
+}
+
+/**
+ * 校验设置页提交的警用知识库配置。
+ * @param body - 请求体。
+ * @param current - 当前已保存的配置，用于保留未重新填写的 Key。
+ * @returns 规范化后的配置；服务地址为空表示清除该账号的配置。
+ */
+function parseWeKnoraConfig(body, current) {
+  const baseUrl = String(body?.baseUrl ?? '').trim()
+  if (baseUrl === '') return null
+  let url
+  try {
+    url = new URL(baseUrl)
+  } catch {
+    throw invalidInput('服务地址需要是完整 URL，例如 http://10.0.0.8:8080/api/v1')
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw invalidInput('服务地址必须以 http:// 或 https:// 开头')
+  }
+  const field = (value, label) => {
+    const text = String(value ?? '').trim()
+    if (text.length > 500) throw invalidInput(`${label}过长`)
+    return text
+  }
+  const apiKey = body?.clearKey === true ? '' : field(body?.apiKey, 'API Key') || current?.apiKey || ''
+  const tenantId = field(body?.tenantId, '租户 ID')
+  const agentId = field(body?.agentId, '智能体 ID')
+  const rawIds = Array.isArray(body?.knowledgeBaseIds)
+    ? body.knowledgeBaseIds
+    : String(body?.knowledgeBaseIds ?? '').split(',')
+  const knowledgeBaseIds = rawIds.map((id) => String(id).trim()).filter((id) => id !== '')
+  if (knowledgeBaseIds.length > 50) throw invalidInput('知识库 ID 不能超过 50 个')
+  if (knowledgeBaseIds.some((id) => id.length > 200)) throw invalidInput('知识库 ID 过长')
+  return {
+    baseUrl: url.toString().replace(/\/+$/, ''),
+    ...(apiKey === '' ? {} : { apiKey }),
+    ...(tenantId === '' ? {} : { tenantId }),
+    ...(agentId === '' ? {} : { agentId }),
+    ...(knowledgeBaseIds.length === 0 ? {} : { knowledgeBaseIds }),
+  }
+}
+
 /** 读取审计文件末尾若干行，供管理 API 查询。 */
 async function readAuditTail(file, limit) {
   try {
@@ -156,12 +205,25 @@ async function readAuditTail(file, limit) {
   }
 }
 
+/**
+ * 会话的对外标识：只返回不可逆短摘要，真实 sid 不下发给页面。
+ * @param {string} sid - 服务端会话 id。
+ * @returns {string} 16 位十六进制摘要。
+ */
+function sessionFingerprint(sid) {
+  return createHash('sha256').update(String(sid)).digest('hex').slice(0, 16)
+}
+
 export async function createPortal() {
   const store = new Store(config)
   await store.init()
 
   const platformDir = joinPath(config.dataRoot, 'platform')
-  const platform = new PlatformResources({ config, listUsers: () => store.listUsers() })
+  const platform = new PlatformResources({
+    config,
+    listUsers: () => store.listUsers(),
+    getWeKnora: (user) => store.getWeKnora(user?.name),
+  })
   await platform.init()
   // 门户重启时把受管区块同步到存量用户 profile；运行中的容器由 DSH profile HMR 热加载
   const syncedProfiles = await platform.applyToAll()
@@ -340,13 +402,15 @@ export async function createPortal() {
 
   function handleStatus(res, session) {
     if (!session) return sendJson(res, 401, { state: 'expired' })
+    // 实例页面靠这个接口判断是否显示“平台管理”入口；只暴露名称、显示名与角色。
+    const user = { name: session.user.name, display: session.user.display, role: session.user.role }
     const state = scheduler.peek(session.user.name)
-    if (state?.status === 'ready') return sendJson(res, 200, { state: 'ready' })
+    if (state?.status === 'ready') return sendJson(res, 200, { state: 'ready', user })
     if (state?.status === 'failed') {
-      return sendJson(res, 200, { state: 'failed', message: state.error || '实例启动失败' })
+      return sendJson(res, 200, { state: 'failed', message: state.error || '实例启动失败', user })
     }
     scheduler.ensureReady(session.user).catch(() => {})
-    return sendJson(res, 200, { state: 'starting', retryAfterMs: 1500 })
+    return sendJson(res, 200, { state: 'starting', retryAfterMs: 1500, user })
   }
 
   async function handleAuthRequest(req, res) {
@@ -606,6 +670,102 @@ export async function createPortal() {
         store.audit({ action: 'platform-skill-request', result: 'fail', actor: session.user.name, detail: String(form.name ?? '') })
         return redirect(res, `/_dsh/publish?error=${encodeURIComponent(err.message || '申请失败')}`)
       }
+    }
+
+    if (path === '/_dsh/weknora') {
+      if (!session) return sendJson(res, 401, { error: 'unauthorized' })
+      if (req.method === 'GET') {
+        const saved = store.getWeKnora(session.user.name)
+        return sendJson(res, 200, {
+          configured: saved !== null,
+          baseUrl: saved?.baseUrl ?? '',
+          tenantId: saved?.tenantId ?? '',
+          agentId: saved?.agentId ?? '',
+          knowledgeBaseIds: saved?.knowledgeBaseIds ?? [],
+          keyConfigured: typeof saved?.apiKey === 'string' && saved.apiKey !== '',
+        })
+      }
+      if (req.method !== 'POST') return send(res, 405, '')
+      let body
+      try {
+        body = JSON.parse(await readBody(req, 32 * 1024))
+      } catch {
+        return sendJson(res, 400, { error: 'invalid-json', message: '请求内容无效或过大。' })
+      }
+      const headerToken = req.headers['x-csrf-token']
+      if (!csrfMatches(typeof headerToken === 'string' ? headerToken : body?.csrf_token, session.session.csrf)) {
+        return sendJson(res, 403, { error: 'csrf', message: '页面已过期，请刷新后重试。' })
+      }
+      try {
+        const next = parseWeKnoraConfig(body, store.getWeKnora(session.user.name))
+        await store.setWeKnora(session.user.name, next)
+        // profile 由门户独占写入：保存后立即重写该账号的受管区块，容器内 profile HMR 生效
+        const applied = await platform.applyToUser(session.user)
+        store.audit({
+          action: 'weknora-config',
+          result: 'ok',
+          user: session.user.name,
+          detail: next === null ? 'clear' : next.baseUrl,
+          ip: clientIp(req),
+          ua: userAgent(req),
+        })
+        return sendJson(res, 200, { ok: true, configured: next !== null, applied })
+      } catch (err) {
+        const status = Number.isInteger(err?.status) ? err.status : 500
+        if (status >= 500) log.error('保存警用知识库配置失败', { user: session.user.name, error: err.message })
+        store.audit({ action: 'weknora-config', result: 'fail', user: session.user.name, detail: err.message })
+        return sendJson(res, status, { error: status === 400 ? 'invalid' : 'internal', message: err.message })
+      }
+    }
+
+    // 登录设备自助管理：列出本账号全部会话，踢掉当前这台以外的设备。
+    if (path === '/_dsh/sessions') {
+      if (!session) return sendJson(res, 401, { error: 'unauthorized' })
+      const devices = () => store.listUserSessions(session.user.name).map((entry) => ({
+        id: sessionFingerprint(entry.sid),
+        createdAt: entry.createdAt,
+        lastSeenAt: entry.lastSeenAt,
+        ip: entry.ip ?? '',
+        ua: entry.ua ?? '',
+        current: entry.sid === session.sid,
+      }))
+      if (req.method === 'GET') return sendJson(res, 200, { sessions: devices() })
+      if (req.method !== 'POST') return send(res, 405, '')
+      let body
+      try {
+        body = JSON.parse(await readBody(req, 16 * 1024))
+      } catch {
+        return sendJson(res, 400, { error: 'invalid-json', message: '请求内容无效或过大。' })
+      }
+      const headerToken = req.headers['x-csrf-token']
+      if (!csrfMatches(typeof headerToken === 'string' ? headerToken : body?.csrf_token, session.session.csrf)) {
+        return sendJson(res, 403, { error: 'csrf', message: '页面已过期，请刷新后重试。' })
+      }
+      const others = store.listUserSessions(session.user.name).filter((entry) => entry.sid !== session.sid)
+      let removed = 0
+      if (body?.all === true) {
+        for (const entry of others) {
+          store.deleteSession(entry.sid)
+          removed += 1
+        }
+      } else {
+        const wanted = String(body?.id ?? '')
+        const target = others.find((entry) => sessionFingerprint(entry.sid) === wanted)
+        if (target === undefined) {
+          return sendJson(res, 404, { error: 'not-found', message: '该设备已下线，请刷新后重试。' })
+        }
+        store.deleteSession(target.sid)
+        removed = 1
+      }
+      store.audit({
+        action: 'sessions-self-revoke',
+        result: 'ok',
+        user: session.user.name,
+        detail: body?.all === true ? `all:${removed}` : String(body?.id ?? ''),
+        ip: clientIp(req),
+        ua: userAgent(req),
+      })
+      return sendJson(res, 200, { ok: true, removed, sessions: devices() })
     }
 
     if (path === '/') {

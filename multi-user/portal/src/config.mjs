@@ -84,12 +84,8 @@ export const config = {
   vllmModels: str('HZ_VIBECODING_MODELS', ''),
   vllmDefaultModel: str('HZ_VIBECODING_DEFAULT_MODEL', ''),
 
-  // WeKnora 知识库：插件随 DSH 镜像分发，这里决定是否下发配置行以及凭据文件位置
-  weknoraBaseUrl: str('WEKNORA_BASE_URL', ''),
-  weknoraTenantId: str('WEKNORA_TENANT_ID', ''),
-  weknoraAgentId: str('WEKNORA_AGENT_ID', ''),
-  weknoraKnowledgeBaseIds: str('WEKNORA_KNOWLEDGE_BASE_IDS', ''),
-  weknoraKeyFile: str('WEKNORA_API_KEY_FILE', `${dataRoot}/secrets/weknora.key`),
+  // 警用知识库（WeKnora）：地址与凭据由每个账号在 DSH 设置页自己填写，门户按账号保存，
+  // 不再有平台统一配置。
 
   // 品牌占位，接入时由甲方素材替换
   brandUnit: str('BRAND_UNIT_NAME', '郴州市公安局'),

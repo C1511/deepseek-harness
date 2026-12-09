@@ -69,6 +69,12 @@ function yamlScalar(value) {
   return yamlString(value)
 }
 
+/** YAML 纯量：无空白、首字符安全时不加引号，让生成的 profile 与模板写法一致。 */
+function yamlPlain(value) {
+  const text = String(value)
+  return /^[A-Za-z0-9][A-Za-z0-9._:/?=&-]*$/.test(text) ? text : yamlString(text)
+}
+
 function indentLines(lines, spaces) {
   const pad = ' '.repeat(spaces)
   return lines.map((line) => (line === '' ? '' : `${pad}${line}`))
@@ -120,10 +126,12 @@ export class PlatformResources {
    * @param {object} options - 配置与用户来源。
    * @param {object} options.config - 门户配置（dataRoot、dshUid/dshGid）。
    * @param {() => object[]} options.listUsers - 返回全部用户记录。
+   * @param {(user: object) => object | null} [options.getWeKnora] - 返回某个账号自己的警用知识库配置。
    */
-  constructor({ config, listUsers }) {
+  constructor({ config, listUsers, getWeKnora }) {
     this.config = config
     this.listUsers = listUsers
+    this.getWeKnora = getWeKnora ?? (() => null)
     this.skillsDir = path.join(config.dataRoot, ...SHARED_SKILLS_SEGMENTS)
     this.mcpFile = path.join(config.dataRoot, ...MCP_FILE_SEGMENTS)
     this.agentsFile = path.join(config.dataRoot, ...AGENTS_FILE_SEGMENTS)
@@ -234,13 +242,13 @@ export class PlatformResources {
   /** 列出某个用户可申请发布的个人技能（工作区与个人 home）。 */
   async listPersonalSkills(user) {
     if (!user?.uuid) return []
-    const base = path.join(this.config.usersDir, user.uuid)
-    const roots = [
-      { source: 'workspace', dir: path.join(base, 'workspace', '.dsh', 'skills') },
-      { source: 'home', dir: path.join(base, 'home', 'skills') },
-    ]
+    const roots = await this.#personalSkillRoots(path.join(this.config.usersDir, user.uuid))
+    const seenRoots = new Set()
+    const seenNames = new Set()
     const out = []
     for (const root of roots) {
+      if (seenRoots.has(root.dir)) continue
+      seenRoots.add(root.dir)
       let entries = []
       try {
         entries = await fsp.readdir(root.dir, { withFileTypes: true })
@@ -249,11 +257,14 @@ export class PlatformResources {
       }
       for (const entry of entries) {
         if (!entry.isDirectory()) continue
+        const key = `${root.source}:${entry.name}`
+        if (seenNames.has(key)) continue
         const dir = path.join(root.dir, entry.name)
         const hasSkill = await fsp.stat(path.join(dir, 'SKILL.md')).then(() => true).catch(() => false)
         if (!hasSkill) continue
         try {
           const meta = await this.#skillMeta(dir)
+          seenNames.add(key)
           out.push({
             name: entry.name,
             source: root.source,
@@ -270,6 +281,38 @@ export class PlatformResources {
     return out.sort((a, b) => a.name.localeCompare(b.name) || a.source.localeCompare(b.source))
   }
 
+  /**
+   * 个人技能可能所在的目录。
+   *
+   * 工作区控制器把项目建在 `/workspace/<子目录>/`（默认 `platform/default-workspace`），
+   * 模型按技能规范写到项目根的 `.dsh/skills`，因此不能只看工作区顶层。
+   * @param base - 用户数据目录 `<usersDir>/<uuid>`。
+   * @returns 来源与目录对，按工作区、个人 home 顺序。
+   */
+  async #personalSkillRoots(base) {
+    const roots = [
+      { source: 'workspace', dir: path.join(base, 'workspace', '.dsh', 'skills') },
+    ]
+    const walk = async (dir, depth) => {
+      if (depth > 2) return
+      let entries = []
+      try {
+        entries = await fsp.readdir(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith('.')) continue
+        const child = path.join(dir, entry.name)
+        roots.push({ source: 'workspace', dir: path.join(child, '.dsh', 'skills') })
+        await walk(child, depth + 1)
+      }
+    }
+    await walk(path.join(base, 'workspace'), 1)
+    roots.push({ source: 'home', dir: path.join(base, 'home', 'skills') })
+    return roots
+  }
+
   /** 用户提交个人技能发布申请。 */
   async requestSkill({ user, source, name }) {
     if (!user?.uuid) throw badRequest('用户不存在')
@@ -279,9 +322,17 @@ export class PlatformResources {
       throw badRequest('该技能已有待审核申请')
     }
     const base = path.join(this.config.usersDir, user.uuid)
-    const dir = source === 'workspace'
-      ? path.join(base, 'workspace', '.dsh', 'skills', name)
-      : path.join(base, 'home', 'skills', name)
+    const roots = await this.#personalSkillRoots(base)
+    let dir = null
+    for (const root of roots) {
+      if (root.source !== source) continue
+      const candidate = path.join(root.dir, name)
+      if (await fsp.stat(path.join(candidate, 'SKILL.md')).then(() => true).catch(() => false)) {
+        dir = candidate
+        break
+      }
+    }
+    if (dir === null) throw badRequest('技能目录不存在')
     const files = await this.#readDirFiles(dir)
     if (!files.some((file) => file.path === 'SKILL.md')) throw badRequest('技能目录缺少 SKILL.md')
     const id = `${name}-${randomBytes(4).toString('hex')}`
@@ -390,8 +441,12 @@ export class PlatformResources {
     return { skills: [], mcp: this.mcp, agents: this.agents, tools: AGENT_TOOLS, pending: this.pendingSnapshot() }
   }
 
-  /** 渲染 profile 受管区块：覆盖镜像内置行（profile 不能直接按包名 insert）。 */
-  renderBlock() {
+  /**
+   * 渲染 profile 受管区块：覆盖镜像内置行（profile 不能直接按包名 insert）。
+   * @param weknora - 该账号自己的警用知识库配置；未配置时不写插件行。
+   * @returns 受管区块文本。
+   */
+  renderBlock(weknora = null) {
     const lines = [
       '- id: skill-filesystem',
       '  disabled: false',
@@ -402,6 +457,34 @@ export class PlatformResources {
       `      - ${yamlString('/opt/dsh/shared/skills')}`,
       '    watch: true',
     ]
+    // 模型接入也走受管区块：存量账号的 profile 不会被重新渲染，
+    // 只有写进这里，模型菜单的「思考」开关与推理档位才能对已有账号生效。
+    // patch 替换的是整段 config，所以 provider 配置必须写全。
+    const models = String(this.config.vllmModels ?? '').split(',').map(id => id.trim()).filter(Boolean)
+    if (this.config.vllmBaseUrl && models.length > 0) {
+      lines.push(
+        '- id: llm-pi-ai',
+        '  config:',
+        '    providers:',
+        '      hz-vibecoding:',
+        '        api: openai-completions',
+        '        apiKeyEnv: HZ_VIBECODING_API_KEY',
+        `        baseURL: ${yamlPlain(this.config.vllmBaseUrl)}`,
+        '        compat:',
+        '          supportsDeveloperRole: false',
+        '          thinkingFormat: qwen-chat-template',
+        '          chatTemplateKwargs:',
+        '            enable_thinking:',
+        '              $var: thinking.enabled',
+        "        reasoning: 'off'",
+        '        models:',
+      )
+      for (const id of models) {
+        lines.push(`          - id: ${yamlPlain(id)}`)
+        lines.push(`            name: ${yamlPlain(id)}`)
+        lines.push("            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }")
+      }
+    }
     if (this.mcp.length > 0) {
       // 走 mcp-manager，平台 MCP 才会出现在 MCP 中心并具备状态/探测/重启；
       // 只覆盖 config，bundle 行上的 inject 保持不动。
@@ -415,33 +498,40 @@ export class PlatformResources {
     this.agents.forEach((agent, index) => {
       lines.push(...this.#renderAgent(agent, index + 1))
     })
-    if (this.config.weknoraBaseUrl) {
-      // 插件随 DSH 镜像分发，凭据由 entrypoint 从 /run/secrets/weknora.key 导出，
-      // profile 只引用环境变量，不落明文 Key。
-      const knowledgeBaseIds = this.config.weknoraKnowledgeBaseIds
-        .split(',')
-        .map((id) => id.trim())
-        .filter(Boolean)
+    if (weknora !== null && weknora !== undefined) {
+      // 插件随 DSH 镜像分发；地址与凭据由账号本人在设置页填写，门户写进该账号的 profile，
+      // profile HMR 直接让插件行生效或撤销，不需要重启容器。
       lines.push(
         '- insert:',
         '    - id: weknora',
         '      name: "/opt/dsh/plugins/dsh-weknora/dist/index.js"',
         '      config:',
-        `        baseUrl: ${yamlString(this.config.weknoraBaseUrl)}`,
-        '        apiKey: !!js process.env.WEKNORA_API_KEY',
+        `        baseUrl: ${yamlString(weknora.baseUrl)}`,
       )
-      if (this.config.weknoraTenantId) lines.push(`        tenantId: ${yamlString(this.config.weknoraTenantId)}`)
-      if (this.config.weknoraAgentId) lines.push(`        agentId: ${yamlString(this.config.weknoraAgentId)}`)
-      if (knowledgeBaseIds.length > 0) {
+      if (typeof weknora.apiKey === 'string' && weknora.apiKey !== '') {
+        lines.push(`        apiKey: ${yamlString(weknora.apiKey)}`)
+      }
+      if (typeof weknora.tenantId === 'string' && weknora.tenantId !== '') {
+        lines.push(`        tenantId: ${yamlString(weknora.tenantId)}`)
+      }
+      if (typeof weknora.agentId === 'string' && weknora.agentId !== '') {
+        lines.push(`        agentId: ${yamlString(weknora.agentId)}`)
+      }
+      if (Array.isArray(weknora.knowledgeBaseIds) && weknora.knowledgeBaseIds.length > 0) {
         lines.push('        knowledgeBaseIds:')
-        for (const id of knowledgeBaseIds) lines.push(`          - ${yamlString(id)}`)
+        for (const id of weknora.knowledgeBaseIds) lines.push(`          - ${yamlString(id)}`)
       }
     }
     return [BLOCK_BEGIN, ...lines, BLOCK_END, ''].join('\n')
   }
 
-  /** 把受管区块写入一个 profile 文件；文件不存在时返回 false。 */
-  async applyToProfile(file) {
+  /**
+   * 把受管区块写入一个 profile 文件；文件不存在时返回 false。
+   * @param file - profile 文件路径。
+   * @param weknora - 该账号的警用知识库配置；未配置时只写平台资源。
+   * @returns 文件是否发生变化。
+   */
+  async applyToProfile(file, weknora = null) {
     let text
     try {
       text = await fsp.readFile(file, 'utf8')
@@ -449,10 +539,12 @@ export class PlatformResources {
       if (err.code === 'ENOENT') return false
       throw err
     }
-    const next = this.#withBlock(text)
+    const next = this.#withBlock(text, weknora)
     if (next === text) return false
     await writeTextAtomic(file, next)
     try {
+      // profile 现在可能带账号自己的知识库凭据，只让属主（容器内 node 用户）可读。
+      await fsp.chmod(file, 0o600)
       await fsp.chown(file, this.config.dshUid, this.config.dshGid)
     } catch {
       /* 非 root 或平台不支持 chown 时忽略 */
@@ -466,9 +558,8 @@ export class PlatformResources {
     let changed = 0
     for (const user of users) {
       if (!user?.uuid) continue
-      const file = path.join(this.config.usersDir, user.uuid, 'home', 'profiles', 'web', 'cordis.patch.yml')
       try {
-        if (await this.applyToProfile(file)) changed++
+        if (await this.applyToUser(user)) changed++
       } catch (err) {
         log.warn('写入用户平台资源区块失败', { user: user.name, error: err.message })
       }
@@ -476,10 +567,25 @@ export class PlatformResources {
     return changed
   }
 
-  /** 重新生成平台模板（新用户首次启动用）。 */
+  /**
+   * 把受管区块写入某个账号的 profile，带上该账号自己的警用知识库配置。
+   * @param user - 用户记录。
+   * @returns 文件是否发生变化；profile 不存在时为 false。
+   */
+  async applyToUser(user) {
+    if (!user?.uuid) return false
+    return this.applyToProfile(this.#profilePath(user), this.getWeKnora(user))
+  }
+
+  /** 某个账号的 profile 路径。 */
+  #profilePath(user) {
+    return path.join(this.config.usersDir, user.uuid, 'home', 'profiles', 'web', 'cordis.patch.yml')
+  }
+
+  /** 重新生成平台模板（新用户首次启动用）；模板不带个人知识库配置。 */
   async syncTemplate() {
     const source = await fsp.readFile(new URL('../assets/profile-base.yml', import.meta.url), 'utf8')
-    const content = this.#withBlock(source)
+    const content = this.#withBlock(source, null)
     let current = null
     try {
       current = await fsp.readFile(this.templateFile, 'utf8')
@@ -626,7 +732,7 @@ export class PlatformResources {
   }
 
   /** 合并受管区块：去掉旧区块后追加新区块。 */
-  #withBlock(text) {
+  #withBlock(text, weknora = null) {
     let next = String(text)
     const begin = next.indexOf(BLOCK_BEGIN)
     if (begin >= 0) {
@@ -638,7 +744,7 @@ export class PlatformResources {
       }
     }
     next = next.replace(/\s*$/, '')
-    return `${next}\n\n${this.renderBlock()}`
+    return `${next}\n\n${this.renderBlock(weknora)}`
   }
 
   async #skillMeta(dir) {

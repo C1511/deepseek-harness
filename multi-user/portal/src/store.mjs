@@ -9,6 +9,7 @@ import log from './log.mjs'
 
 const USERS_VERSION = 1
 const SESSIONS_VERSION = 1
+const WEKNORA_VERSION = 1
 const SESSIONS_FLUSH_MS = 1_000
 
 async function readJSON(file, fallback) {
@@ -54,12 +55,15 @@ export class Store {
     this.users = new Map()
     this.sessions = new Map()
     this.settings = {}
+    /** 每个账号自己的警用知识库配置，键为账号名。 */
+    this.weknora = {}
     this.secret = null
     this.adminToken = null
 
     this.usersFile = path.join(config.gatewayDir, 'users.json')
     this.sessionsFile = path.join(config.gatewayDir, 'sessions.json')
     this.settingsFile = path.join(config.gatewayDir, 'settings.json')
+    this.weknoraFile = path.join(config.gatewayDir, 'weknora.json')
     this.auditFile = path.join(config.gatewayDir, 'audit.jsonl')
     this.secretFile = path.join(config.gatewayDir, 'secret')
     this.adminTokenFile = path.join(config.gatewayDir, 'admin.token')
@@ -67,6 +71,7 @@ export class Store {
     this.usersWrite = Promise.resolve()
     this.sessionsWrite = Promise.resolve()
     this.settingsWrite = Promise.resolve()
+    this.weknoraWrite = Promise.resolve()
     this.auditWrite = Promise.resolve()
     this.sessionsFlushTimer = null
   }
@@ -94,6 +99,9 @@ export class Store {
 
     const settingsDoc = await readJSON(this.settingsFile, { version: 1, settings: {} })
     this.settings = settingsDoc.settings ?? {}
+
+    const weknoraDoc = await readJSON(this.weknoraFile, { version: WEKNORA_VERSION, users: {} })
+    this.weknora = normalizeWeKnoraUsers(weknoraDoc.users)
 
     const repaired = this.#repairSlots()
     if (repaired) await this.saveUsers()
@@ -168,6 +176,10 @@ export class Store {
     if (!user) return null
     this.users.delete(user.name)
     await this.saveUsers()
+    if (Object.hasOwn(this.weknora, user.name)) {
+      delete this.weknora[user.name]
+      await this.#flushWeKnora()
+    }
     return user
   }
 
@@ -209,6 +221,15 @@ export class Store {
 
   deleteSession(sid) {
     if (this.sessions.delete(sid)) this.scheduleSessionsSave(0)
+  }
+
+  /** 该账号当前所有会话，最近活跃的排在前面。 */
+  listUserSessions(name) {
+    const out = []
+    for (const session of this.sessions.values()) {
+      if (session.user === name) out.push(session)
+    }
+    return out.sort((left, right) => right.lastSeenAt - left.lastSeenAt)
   }
 
   revokeUserSessions(name, exceptSid) {
@@ -265,8 +286,42 @@ export class Store {
     await this.usersWrite
     await this.sessionsWrite
     await this.settingsWrite
+    await this.weknoraWrite
     await this.#flushSessions()
     await this.auditWrite
+  }
+
+  // ---------------- 警用知识库（按账号） ----------------
+
+  /**
+   * 读取某个账号的警用知识库配置。
+   * @param name - 账号名。
+   * @returns 配置对象；未配置时返回 null。
+   */
+  getWeKnora(name) {
+    return this.weknora[String(name ?? '').toLowerCase()] ?? null
+  }
+
+  /**
+   * 保存某个账号的警用知识库配置。
+   * @param name - 账号名。
+   * @param value - 配置对象；传 null 表示清除。
+   * @returns 保存后的配置。
+   */
+  async setWeKnora(name, value) {
+    const key = String(name ?? '').toLowerCase()
+    if (value === null || value === undefined) delete this.weknora[key]
+    else this.weknora[key] = value
+    await this.#flushWeKnora()
+    return this.getWeKnora(key)
+  }
+
+  #flushWeKnora() {
+    const doc = { version: WEKNORA_VERSION, updatedAt: new Date().toISOString(), users: this.weknora }
+    this.weknoraWrite = this.weknoraWrite
+      .catch(() => {})
+      .then(() => writeJSONAtomic(this.weknoraFile, doc))
+    return this.weknoraWrite
   }
 
   // ---------------- 设置 ----------------
@@ -348,6 +403,26 @@ export class Store {
     if (changed) log.warn('已修复用户槽位分配')
     return changed
   }
+}
+
+/** 只保留结构完整的账号配置，坏条目跳过，避免一个坏行拖垮整个文件。 */
+function normalizeWeKnoraUsers(raw) {
+  const out = {}
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const [name, entry] of Object.entries(raw)) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
+    if (typeof entry.baseUrl !== 'string' || entry.baseUrl.trim() === '') continue
+    const config = { baseUrl: entry.baseUrl }
+    if (typeof entry.apiKey === 'string' && entry.apiKey !== '') config.apiKey = entry.apiKey
+    if (typeof entry.tenantId === 'string' && entry.tenantId !== '') config.tenantId = entry.tenantId
+    if (typeof entry.agentId === 'string' && entry.agentId !== '') config.agentId = entry.agentId
+    if (Array.isArray(entry.knowledgeBaseIds)) {
+      const ids = entry.knowledgeBaseIds.filter((id) => typeof id === 'string' && id.trim() !== '').map((id) => id.trim())
+      if (ids.length > 0) config.knowledgeBaseIds = ids
+    }
+    out[String(name).toLowerCase()] = config
+  }
+  return out
 }
 
 function normalizeUser(name, record) {
