@@ -54,7 +54,7 @@ function catalogOrder(left: SkillCard, right: SkillCard): number {
  * @param props - Session list, catalog reader, and localized copy.
  * @returns the scope picker above the skill rows.
  */
-export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, savePresentation, uploadSkill, openSkillFile, startSession, t }: SkillsCenterPageProps) {
+export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, savePresentation, uploadSkill, loadSkillText, openSkillFile, startSession, t }: SkillsCenterPageProps) {
   const sessions = useSessions(state => state)
   // A blank Session has no turns, so it can neither own a skill nor appear in the picker.
   const options = useMemo(() => sessions.ids
@@ -144,6 +144,15 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
       setUploading(false)
     }
   }
+  const [preview, setPreview] = useState<{ name: string; path: string; text: string; truncated: boolean } | undefined>(undefined)
+  const [previewing, setPreviewing] = useState('')
+  const openPreview = (name: string): void => {
+    setPreviewing(name)
+    void loadSkillText(name).then((value) => {
+      setPreviewing('')
+      setPreview(value === undefined ? undefined : { name, ...value })
+    })
+  }
   const owners = useMemo(() => {
     const byName = new Map<string, SessionId>()
     for (const skill of catalog.skills) {
@@ -210,6 +219,18 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
           {selectedScope === 'all' ? t('skills.empty') : t('skills.sessionEmpty')}
         </p>
       )}
+      {preview !== undefined && (
+        <section style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 12, marginBottom: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span className={css.rowTitle}>{preview.name}</span>
+            <Button size="sm" variant="outline" onClick={() => { setPreview(undefined) }}>{t('skills.cancel')}</Button>
+          </div>
+          <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 420, overflow: 'auto', fontSize: 12, margin: '8px 0 0' }}>
+            {preview.text}
+          </pre>
+          {preview.truncated && <span className={css.rowMeta}>{t('skills.previewTruncated')}</span>}
+        </section>
+      )}
       {saveMessage !== '' && <p className={css.error}>{saveMessage}</p>}
       {visible.length > 0 && (
         <div className={css.list}>
@@ -258,6 +279,9 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
                   )}
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
+                  <Button variant="outline" disabled={previewing === skill.name} onClick={() => { openPreview(skill.name) }}>
+                    {previewing === skill.name ? t('skills.previewing') : t('skills.preview')}
+                  </Button>
                   <Button variant="outline" onClick={() => { beginEdit(skill.name) }}>{t('skills.editDisplay')}</Button>
                   {path !== undefined && session !== undefined && (
                     <Button variant="outline" onClick={() => { openSkillFile(session, path) }}>{t('skills.open')}</Button>

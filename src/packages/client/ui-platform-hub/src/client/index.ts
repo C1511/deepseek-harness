@@ -179,6 +179,20 @@ export function apply(ctx: ClientContext): void {
       return { ok: false, message: error instanceof Error ? error.message : String(error) }
     }
   }
+  /** Read one skill's instruction file for the in-page preview. */
+  const loadSkillText = async (name: string): Promise<{ path: string; text: string; truncated: boolean } | undefined> => {
+    try {
+      const result = await ctx.remote.skills.read({ name }, new AbortController().signal)
+      if (!result.ok) {
+        report(new Error(`${result.error.code}: ${result.error.message}`))
+        return undefined
+      }
+      return { path: result.value.path, text: result.value.text, truncated: result.value.truncated }
+    } catch (error: unknown) {
+      report(error)
+      return undefined
+    }
+  }
   const openSkillFile = (sessionId: SessionId, path: string): void => {
     const address = fileAddressFor(sessionId, undefined, path)
     // The right Sidebar only accepts resources inside a mounted Session pane, so
@@ -209,7 +223,7 @@ export function apply(ctx: ClientContext): void {
     }, McpCenterPage)
     yield ctx.slots.register({
       name: 'main', key: SKILLS_PANEL, locale: NS,
-      inject: (): SkillsCenterInjected => ({ loadSkills, loadPresentation, savePresentation, uploadSkill, openSkillFile, startSession }),
+      inject: (): SkillsCenterInjected => ({ loadSkills, loadPresentation, savePresentation, uploadSkill, loadSkillText, openSkillFile, startSession }),
     }, SkillsCenterPage)
     yield ctx.slots.register({
       name: 'main', key: AGENTS_PANEL, locale: NS,

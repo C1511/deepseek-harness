@@ -96,6 +96,9 @@ export function AccountDevicesSection({ useAccountDevices, reload, revoke, t }: 
             {t('devices.revokeAll')}
           </Button>
         )}
+        <Button variant="outline" onClick={() => { window.location.href = '/logout' }}>
+          {t('devices.signOut')}
+        </Button>
         <Button variant="outline" onClick={() => { reload() }}>{t('common.refresh')}</Button>
         <span className={styles.hint}>{t('devices.hint')}</span>
       </div>

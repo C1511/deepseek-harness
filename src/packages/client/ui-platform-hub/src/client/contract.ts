@@ -198,6 +198,8 @@ export interface SkillsCenterInjected {
   readonly savePresentation: (input: PresentationSaveInput) => Promise<{ readonly ok: boolean; readonly message?: string }>
   /** Write an uploaded skill folder into this account's workspace skills. */
   readonly uploadSkill: (input: { readonly name: string; readonly files: readonly SkillUploadFile[] }) => Promise<PortalActionResult>
+  /** Read one skill's instruction file for the in-page preview; undefined when the read failed. */
+  readonly loadSkillText: (name: string) => Promise<{ readonly path: string; readonly text: string; readonly truncated: boolean } | undefined>
   /** Open one skill's instruction file in the right Sidebar preview. */
   readonly openSkillFile: (sessionId: SessionId, path: string) => void
   /** Start a new Session from the empty state. */
