@@ -230,6 +230,21 @@ export interface SkillListRequest {
   readonly sessionId?: SessionId
 }
 
+/** Request for one skill's instruction file text. */
+export interface SkillReadRequest {
+  /** Skill name from the catalog. */
+  readonly name: string
+}
+
+/** One skill instruction file's text, bounded for browser display. */
+export interface SkillReadValue {
+  readonly name: string
+  readonly path: string
+  readonly text: string
+  /** Whether the file exceeded the read bound and was cut. */
+  readonly truncated: boolean
+}
+
 /** File-owned localized label, category and optional parent for a software skill shortcut. */
 export interface SkillShortcut {
   /** Display text supplied by the skill author for both supported locales. */

@@ -1,6 +1,6 @@
 /** Session-addressed, cold-readable skill catalog Remote. */
 
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
@@ -8,7 +8,7 @@ import { isSkillName, isUserInvocable } from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import type { SkillListRequest, SkillListValue, SkillShortcut } from './types.ts'
+import type { SkillListRequest, SkillListValue, SkillReadRequest, SkillReadValue, SkillShortcut } from './types.ts'
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -145,6 +145,46 @@ export class SessionSkillCatalog extends TypertRemoteService {
       return { skills }
     } catch (error: unknown) {
       throw new RemoteError('gateway/internal', `skill listing failed: ${String(error)}`, {})
+    }
+  }
+
+  /** Largest instruction file the browser preview shows; the rest is cut. */
+  private static readonly READ_LIMIT = 256 * 1024
+
+  /**
+   * Read one skill's instruction file for the platform pages.
+   * @param request - skill name from the catalog.
+   * @param signal - caller lifetime.
+   * @returns the file's path and text, cut at the preview bound.
+   * @throws RemoteError when the name is invalid, unknown, or the file cannot be read.
+   */
+  @Remote
+  async read(request: SkillReadRequest, signal: AbortSignal): Promise<SkillReadValue> {
+    const name = String(request.name ?? '')
+    if (!isSkillName(name)) throw new RemoteError('skill/invalid', `skill name "${name}" is invalid`, {})
+    const skillRegistry = this.ctx.get('skills')
+    if (skillRegistry === undefined) {
+      throw new RemoteError('gateway/internal', 'skill registry is absent', {})
+    }
+    const cwd = this.ctx.workingDirectory.defaultDirectory
+    await using lease = this.ctx.get('agentPresets') === undefined ? undefined : await this.scopeFor(undefined)
+    const listed = await skillRegistry.list({ cwd, scope: lease?.key })
+    const skill = listed.find(entry => entry.name === name)
+    if (skill === undefined || skill.path === undefined) {
+      throw new RemoteError('skill/not-found', `skill "${name}" has no instruction file`, {})
+    }
+    if (signal.aborted) throw new RemoteError('skill/aborted', 'skill read was cancelled', {})
+    try {
+      const buffer = await readFile(skill.path)
+      const limit = SessionSkillCatalog.READ_LIMIT
+      return {
+        name,
+        path: skill.path,
+        text: buffer.subarray(0, limit).toString('utf8'),
+        truncated: buffer.length > limit,
+      }
+    } catch (error: unknown) {
+      throw new RemoteError('skill/unreadable', `skill "${name}" cannot be read: ${String(error)}`, {})
     }
   }
 
