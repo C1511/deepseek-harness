@@ -207,6 +207,14 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'session/title-invalid': { readonly sessionId: SessionId }
     'session/fork-unavailable': { readonly sessionId: SessionId }
     'session/migration-required': { readonly sessionId: SessionId }
+    /** The requested skill name is not a legal skill name. */
+    'skill/invalid': Record<string, never>
+    /** The named skill exists in the catalog but has no instruction file. */
+    'skill/not-found': Record<string, never>
+    /** The caller's signal aborted before the instruction file was read. */
+    'skill/aborted': Record<string, never>
+    /** The instruction file exists but cannot be read. */
+    'skill/unreadable': Record<string, never>
     'subagent/not-found': {
       readonly parentSessionId: SessionId
       readonly childSessionId: SessionId
