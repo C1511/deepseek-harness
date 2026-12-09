@@ -38,6 +38,11 @@
 .list[data-context-menu]:not(:has([role='menuitem'])) {
   display: none;
 }
+/* Same rule for engines without `:has()` (Chromium below 105), which cannot
+ * test for rendered rows: the owner marks the popup when it has none. */
+.list[data-context-menu][data-empty] {
+  display: none;
+}
 
 /* Every candidate reserves layout-window margins while browser zoom moves the page. */
 .portal {
@@ -388,6 +393,8 @@
   width: max-content;
   min-width: min(163px, calc(100vw - 24px));
   max-width: min(360px, calc(100vw - 24px));
+  /* Fill in for engines older than Chromium 108, which drop `dvh` declarations. */
+  max-height: calc(100vh - 12px - var(--dsh-menu-window-top));
   max-height: calc(100dvh - 12px - var(--dsh-menu-window-top));
 }
 .submenu[data-contextual] { --dsh-menu-window-top: 12px; }
@@ -396,6 +403,11 @@
  * moved up when its height does not fit below the row. The only placement
  * fallback is the left side. */
 .submenu[data-submenu-layout='side'] {
+  /* Fill in for engines older than Chromium 108, which drop `dvh` declarations. */
+  top: max(var(--dsh-menu-window-top), min(
+    calc(anchor(top) + var(--dsh-submenu-row-offset, 0px)),
+    calc(100vh - 12px - var(--dsh-submenu-height, 0px))
+  ));
   top: max(var(--dsh-menu-window-top), min(
     calc(anchor(top) + var(--dsh-submenu-row-offset, 0px)),
     calc(100dvh - 12px - var(--dsh-submenu-height, 0px))

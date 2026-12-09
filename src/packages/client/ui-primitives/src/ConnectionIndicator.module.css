@@ -68,6 +68,31 @@
   border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 20%, transparent);
 }
 
+/* Chromium below 111 drops `color-mix()`; without these the banner loses its
+ * border and hover feedback. Solid state colors and a brightness step keep it
+ * readable and clickable on those engines. */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .warning {
+    border-color: var(--dsw-alias-state-warn-primary);
+  }
+
+  .warning:active {
+    background: var(--dsw-alias-state-warn-tertiary);
+    filter: brightness(0.93);
+  }
+
+  .success {
+    border-color: var(--dsw-alias-state-success-primary);
+  }
+
+  @media (hover: hover) {
+    .warning:hover {
+      background: var(--dsw-alias-state-warn-tertiary);
+      filter: brightness(0.97);
+    }
+  }
+}
+
 .icon {
   display: grid;
   place-items: center;

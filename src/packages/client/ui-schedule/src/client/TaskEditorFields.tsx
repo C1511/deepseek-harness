@@ -213,7 +213,7 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
       </div>}
       {draft.frequency === 'once' && <div className={css.ruleRow}>
         <label className={css.ruleLabel} htmlFor={rowId('date')}>{t('timing.date')}</label>
-        <button ref={dateAnchor} style={{ anchorName: dateAnchorName }} id={rowId('date')} type="button" disabled={disabled}
+        <button ref={dateAnchor} style={{ anchorName: dateAnchorName }} data-dsh-anchor-name={dateAnchorName} id={rowId('date')} type="button" disabled={disabled}
           className={clsx(css.ruleInput, css.ruleControl, css.pickerTrigger)} aria-label={t('timing.date')}
           aria-haspopup="dialog" aria-expanded={dateOpen} onClick={() => { setDateOpen(true) }}>
           <span>{draft.start.slice(0, 10).replaceAll('-', '/')}</span><IconCalendarOutlineRegular className={css.pickerIcon} />
@@ -224,7 +224,7 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
       </div>}
       {draft.frequency !== 'advanced' && draft.frequency !== 'minutely' && draft.frequency !== 'hourly' && <div className={css.ruleRow}>
         <label className={css.ruleLabel} htmlFor={rowId('time')}>{t('timing.time')}</label>
-        <button ref={clockAnchor} style={{ anchorName: clockAnchorName }} id={rowId('time')} type="button" disabled={disabled}
+        <button ref={clockAnchor} style={{ anchorName: clockAnchorName }} data-dsh-anchor-name={clockAnchorName} id={rowId('time')} type="button" disabled={disabled}
           className={clsx(css.ruleInput, css.ruleControl, css.pickerTrigger)} aria-label={t('timing.time')}
           aria-haspopup="dialog" aria-expanded={clockOpen} onClick={() => { setClockOpen(true) }}>
           <span>{clock}</span><IconClockOutlineRegular className={css.pickerIcon} />

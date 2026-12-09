@@ -55,3 +55,14 @@
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
   color: var(--dsw-alias-state-error-primary);
 }
+
+/* Chromium below 111 drops `color-mix()` and with it the fill. A neutral
+ * module fill keeps the colored label legible instead of leaving it bare. */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .tag[data-tone='success'],
+  .tag[data-tone='info'],
+  .tag[data-tone='warning'],
+  .tag[data-tone='danger'] {
+    background: var(--dsw-alias-bg-module-platform);
+  }
+}

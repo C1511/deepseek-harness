@@ -111,6 +111,7 @@ function SessionScheduleCatalog({
     <button
       ref={triggerRef}
       style={{ anchorName }}
+      data-dsh-anchor-name={anchorName}
       type="button"
       className={css.trigger}
       data-schedule-reminder-entry=""

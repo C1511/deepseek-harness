@@ -280,15 +280,29 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
     if (element === null) return
     const previous = element.style.getPropertyValue('anchor-name')
     const priority = element.style.getPropertyPriority('anchor-name')
+    const previousMirror = element.getAttribute('data-dsh-anchor-name')
     element.style.setProperty('anchor-name', anchorName)
-    return () => { element.style.setProperty('anchor-name', previous, priority) }
+    // Chromium below 120 leaves no CSSOM declaration for this property, so the
+    // anchor polyfill reads the mirrored attribute instead.
+    element.setAttribute('data-dsh-anchor-name', anchorName)
+    return () => {
+      element.style.setProperty('anchor-name', previous, priority)
+      if (previousMirror === null) element.removeAttribute('data-dsh-anchor-name')
+      else element.setAttribute('data-dsh-anchor-name', previousMirror)
+    }
   })
   // Engines without native anchor positioning need a re-run once this portal exists.
+  // `positioned` flips after an external anchor ref commits, which mounts the list
+  // one render later than `open`; repeating once more covers late layout too.
   useEffect(() => {
-    if (!open || exiting !== undefined) return
+    if (!open || !positioned || exiting !== undefined) return
     const frame = requestAnimationFrame(rerunAnchorPolyfill)
-    return () => { cancelAnimationFrame(frame) }
-  }, [open, exiting])
+    const late = setTimeout(rerunAnchorPolyfill, 50)
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(late)
+    }
+  }, [open, positioned, exiting])
   useEffect(() => {
     if (!open || !portal || exiting !== undefined) return
     const currentAnchor = (): HTMLElement | null => returnFocus?.() ?? (anchorRef === undefined ? rootRef.current : anchorRef.current)
@@ -498,6 +512,8 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
       ref={listRef}
       className={clsx(css.list, listClassName, dense && css.denseList, compact && css.compactList, css.scrollable, submenu.page && css.parentPage, portal && css.portal, side === 'top' && !portal && css.sideTop, align === 'end' && !portal && css.alignEnd)}
       style={portal ? { positionAnchor: anchorName } : undefined}
+      data-dsh-anchor-position={portal ? anchorName : undefined}
+      data-empty={contextual && items.length === 0 && (children === undefined || children === null || children === false) ? '' : undefined}
       data-anchor-side={portal ? side : undefined}
       data-anchor-align={portal ? align : undefined}
       data-match-anchor-width={portal && minWidthFromAnchor ? '' : undefined}
@@ -523,7 +539,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
       onFocus={submenu.collapseFrom}
     >
       {/* Child cards anchor to this unscrolled box, which matches the card itself. */}
-      {submenu.entry !== undefined && <span aria-hidden="true" className={css.submenuAnchor} style={{ anchorName: submenu.parentAnchor }} />}
+      {submenu.entry !== undefined && <span aria-hidden="true" className={css.submenuAnchor} style={{ anchorName: submenu.parentAnchor }} data-dsh-anchor-name={submenu.parentAnchor} />}
       <div className={css.viewport} role="presentation">
         {items.map(entry => renderEntry(entry, itemColumns))}
         {children}
@@ -547,6 +563,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
       style={{ anchorName: anchorRef === undefined ? anchorName : undefined, ...(point === undefined ? {} : {
         position: 'fixed', left: point.x, top: point.y, width: 0, height: 0,
       }) }}
+      data-dsh-anchor-name={anchorRef === undefined ? anchorName : undefined}
       onPointerEnter={closeOnPointerLeave ? cancelClose : undefined}
       onPointerLeave={closeOnPointerLeave ? (event) => { if (open && menuHoverAllowed(event)) armClose() } : undefined}
     >

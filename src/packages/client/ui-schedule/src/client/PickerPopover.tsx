@@ -42,6 +42,7 @@ export function PickerPopover({ open, anchorRef, anchorName, label, className, o
       ref={panelRef}
       className={clsx(css.panel, className)}
       style={{ positionAnchor: anchorName }}
+      data-dsh-anchor-position={anchorName}
       // The rows that open a picker declare `aria-haspopup="dialog"`, so the
       // panel is the dialog they announce, named by the row's own label.
       role="dialog"

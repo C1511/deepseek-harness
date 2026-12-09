@@ -320,7 +320,7 @@ export function TaskMenu({ open, anchor, items = [], selectedId, onSelect, onClo
   )
 
   return (
-    <span ref={rootRef} style={{ anchorName }} className={clsx(css.root, className)}>
+    <span ref={rootRef} style={{ anchorName }} data-dsh-anchor-name={anchorName} className={clsx(css.root, className)}>
       {anchor}
       {portal ? (list !== false && createPortal(list, document.body)) : list}
     </span>

@@ -565,7 +565,7 @@ export function JobListAction({ sessionId, useJobs, watchRows, observe, killJob,
   )
 
   return (
-    <div ref={rootRef} style={{ anchorName }} onKeyDown={onKeyDown}>
+    <div ref={rootRef} style={{ anchorName }} data-dsh-anchor-name={anchorName} onKeyDown={onKeyDown}>
       <Tooltip label={countLabel} disabled={open} delayMs={500} portal side="bottom">
         <button
           ref={triggerRef}
@@ -598,6 +598,7 @@ export function JobListAction({ sessionId, useJobs, watchRows, observe, killJob,
             ref={menuRef}
             className={css.menu}
             style={{ positionAnchor: anchorName }}
+            data-dsh-anchor-position={anchorName}
             onPointerEnter={hoverEnter}
             onPointerLeave={hoverLeave}
             onPointerDownCapture={() => { changeOpen(true) }}

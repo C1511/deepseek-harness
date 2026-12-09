@@ -63,6 +63,12 @@ function brandPublicAssets(): Plugin {
  * (Chromium < 125), which every menu and popover positions with. Emit the
  * vendored polyfill and its bootstrap beside index.html for that profile only;
  * the bootstrap re-checks native support, so a modern engine stays untouched.
+ *
+ * The bootstrap tag is a classic script, not a module: module scripts are
+ * deferred, so they run after the document is parsed, while the host injects
+ * parser-time inline scripts (the boot-readiness tail, for one) that need the
+ * API fills this file installs. The bootstrap has no static imports, so classic
+ * execution stays valid and blocks only for its own byte count.
  */
 function anchorPolyfill(): Plugin {
   const gov = process.env.DSH_CLIENT_BUILD_PROFILE === 'gov'
@@ -82,7 +88,7 @@ function anchorPolyfill(): Plugin {
     transformIndexHtml() {
       return [{
         tag: 'script',
-        attrs: { type: 'module', src: './anchor-polyfill/bootstrap.js' },
+        attrs: { src: './anchor-polyfill/bootstrap.js' },
         injectTo: 'head-prepend',
       }]
     },
@@ -262,9 +268,12 @@ export default defineConfig({
     productWebBundleIsolation(src('../..'), src('.')),
   ],
   build: {
-    // The worker bootstrap holds its page at top-level await; Vite's default
-    // `modules` target (es2020-era) rejects that syntax.
-    target: 'es2022',
+    // Intranet machines still run Chromium 103, so the bundle may use nothing
+    // newer than that (the worker bootstrap's top-level await predates it). The
+    // anchor polyfill covers what this target cannot lower, and CSS keeps its
+    // own fallbacks for `dvh` and friends.
+    target: 'chrome103',
+    cssTarget: 'chrome103',
     sourcemap: true,
     rollupOptions: {
       input: {

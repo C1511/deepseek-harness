@@ -13,6 +13,14 @@ export type ConnectionIndicatorState =
 const EXIT_MS = 150
 
 /**
+ * How long one retry attempt may run before the indicator stops claiming
+ * progress. An engine that cannot reconnect at all would otherwise spin on
+ * "reconnecting" forever with no way out; after this the button offers the
+ * manual retry instead.
+ */
+const STALL_MS = 20_000
+
+/**
  * Render an inline connection-recovery control. The outage and retry-attempt
  * states are one button whose static label already names the retry action;
  * clicking it requests an immediate reconnect. The indicator animates in on
@@ -44,6 +52,7 @@ export function ConnectionIndicator({
   onReconnect: () => void
 }) {
   const [rendered, setRendered] = useState(state)
+  const [stalled, setStalled] = useState(false)
   const leaving = state === undefined && rendered !== undefined
   useEffect(() => {
     if (state !== undefined) {
@@ -54,6 +63,14 @@ export function ConnectionIndicator({
     const timeout = window.setTimeout(() => { setRendered(undefined) }, EXIT_MS)
     return () => { window.clearTimeout(timeout) }
   }, [state, rendered])
+  useEffect(() => {
+    if (rendered !== 'connecting') {
+      setStalled(false)
+      return
+    }
+    const timeout = window.setTimeout(() => { setStalled(true) }, STALL_MS)
+    return () => { window.clearTimeout(timeout) }
+  }, [rendered])
 
   if (rendered === undefined) return null
   const leavingClass = leaving ? ` ${css.leaving}` : ''
@@ -70,7 +87,7 @@ export function ConnectionIndicator({
     )
   }
 
-  const connecting = rendered === 'connecting'
+  const connecting = rendered === 'connecting' && !stalled
   return (
     <button
       type="button"

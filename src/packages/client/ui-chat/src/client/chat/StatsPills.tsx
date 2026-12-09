@@ -205,7 +205,7 @@ function DialogPill({ stat, icon, label, text, title, titleValue, children }: Pi
 }) {
   const { open, setOpen, rootRef, panelRef, anchorName } = useStatDialog()
   return (
-    <span ref={rootRef} style={{ anchorName }} className={css.anchor} data-composer-stat={stat}>
+    <span ref={rootRef} style={{ anchorName }} data-dsh-anchor-name={anchorName} className={css.anchor} data-composer-stat={stat}>
       {/* The open dialog already shows every figure; a tooltip would cover it. */}
       <Tooltip label={text} {...FULL_READING_TOOLTIP} disabled={open}>
         <button
@@ -227,6 +227,7 @@ function DialogPill({ stat, icon, label, text, title, titleValue, children }: Pi
           role="dialog"
           aria-label={title}
           style={{ positionAnchor: anchorName }}
+          data-dsh-anchor-position={anchorName}
         >
           <div className={dialogCss.title}>
             <span className={dialogCss.titleLabel}>

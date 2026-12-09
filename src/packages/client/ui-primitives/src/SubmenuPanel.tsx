@@ -33,7 +33,11 @@ export function SubmenuPanel({ entry, submenu, compact, dense, contextual, backL
   const columns = menuIconColumns(entry.submenu, contextual)
   useEffect(() => {
     const frame = requestAnimationFrame(rerunAnchorPolyfill)
-    return () => { cancelAnimationFrame(frame) }
+    const late = setTimeout(rerunAnchorPolyfill, 50)
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(late)
+    }
   }, [])
   return createPortal(<MenuSurface ref={submenu.panelRef} compact={compact}
     className={clsx(css.submenu, css.scrollable, dense && css.denseList, compact && css.compactList)}
