@@ -315,7 +315,7 @@ export const ReportListView: React.FC<ReportListViewProps> = ({
       {activeTab !== 'daily' ? (
         <main className="sz-main">
           <div className="sz-card sz-empty-panel sz-empty-panel--tall">
-            <Clock className="sz-icon-28" style={{ color: '#C9CDD4' }} />
+            <Clock className="sz-icon-28 sz-text-muted" />
             <div className="sz-section-title">
               {activeTab === 'weekly' ? legalReportT('legalReport.components.ReportListView.27') : legalReportT('legalReport.components.ReportListView.28')} {legalReportT('legalReport.components.ReportListView.29')}</div>
             <button

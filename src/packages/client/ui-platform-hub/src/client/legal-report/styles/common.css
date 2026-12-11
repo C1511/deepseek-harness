@@ -212,7 +212,7 @@
 
 .sz-legal-report .sz-btn-outline {
   color: var(--text-primary);
-  background-color: #FFFFFF;
+  background-color: var(--bg-surface);
   border-color: var(--border-input);
 }
 
@@ -222,7 +222,7 @@
 
 .sz-legal-report .sz-btn-secondary {
   color: var(--text-secondary);
-  background-color: #FFFFFF;
+  background-color: var(--bg-surface);
   border-color: var(--border-subtle);
 }
 
@@ -435,7 +435,7 @@
   padding: 0 12px;
   font-size: 13px;
   color: var(--text-primary);
-  background-color: #FFFFFF;
+  background-color: var(--bg-surface);
   border: 1px solid var(--border-input);
   border-radius: var(--radius-sm);
   outline: none;
@@ -477,7 +477,7 @@
   font-size: 13px;
   line-height: 1.65;
   color: var(--text-primary);
-  background-color: #FFFFFF;
+  background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   outline: none;
@@ -608,7 +608,7 @@
 }
 
 .sz-legal-report .sz-modal {
-  background-color: #FFFFFF;
+  background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   width: 100%;
@@ -711,8 +711,8 @@
   left: 50%;
   transform: translateX(-50%);
   z-index: 80;
-  background-color: #1D2129;
-  color: #FFFFFF;
+  background-color: var(--dsw-alias-toast-bg);
+  color: var(--dsw-alias-toast-label);
   font-size: 13px;
   padding: 10px 16px;
   border-radius: var(--radius-sm);
@@ -736,7 +736,7 @@
 }
 
 .sz-legal-report .sz-error-card {
-  background-color: #FFFFFF;
+  background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 24px;

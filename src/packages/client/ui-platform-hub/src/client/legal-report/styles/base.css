@@ -16,49 +16,49 @@
   overflow: hidden;
   box-sizing: border-box;
   font-family: var(--font-sans);
-  background-color: #F2F3F5;
-  color: #1D2129;
-  font-size: 14px;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: var(--dsh-content-font-size, 14px);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
-  --brand-primary: #165DFF;
-  --brand-primary-hover: #0E42D2;
-  --brand-light: #E8F3FF;
-  --brand-light-hover: #D4E6FF;
-  --brand-border: #94BFFF;
+  --brand-primary: var(--dsw-alias-button-info-fill);
+  --brand-primary-hover: var(--dsw-alias-button-info-hover);
+  --brand-light: rgba(96, 165, 250, 0.12);
+  --brand-light-hover: rgba(96, 165, 250, 0.2);
+  --brand-border: var(--dsw-static-blue-400);
 
-  --bg-canvas: #F2F3F5;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #FAFAFB;
-  --bg-hover: #F7F8FA;
-  --bg-active-soft: #F7FAFF;
+  --bg-canvas: var(--dsw-alias-bg-base);
+  --bg-surface: var(--dsw-alias-bg-layer-1);
+  --bg-subtle: var(--dsw-alias-bg-layer-2);
+  --bg-hover: var(--dsw-alias-interactive-bg-hover);
+  --bg-active-soft: var(--dsw-alias-interactive-bg-active);
 
-  --border-subtle: #E5E6EB;
-  --border-input: #C9CDD4;
-  --border-light: #F2F3F5;
+  --border-subtle: var(--dsw-alias-border-l2);
+  --border-input: var(--dsw-alias-border-l3);
+  --border-light: var(--dsw-alias-border-l1);
 
-  --text-primary: #1D2129;
-  --text-secondary: #4E5969;
-  --text-muted: #86909C;
+  --text-primary: var(--dsw-alias-label-primary);
+  --text-secondary: var(--dsw-alias-label-secondary);
+  --text-muted: var(--dsw-alias-label-caption);
 
-  --status-success: #00B42A;
-  --status-success-bg: #E8FFEA;
-  --status-success-bg-hover: #D2FCD7;
-  --status-success-border: #AFF0B5;
+  --status-success: var(--dsw-alias-state-success-primary);
+  --status-success-bg: var(--dsw-static-green-500-a08);
+  --status-success-bg-hover: var(--dsw-static-green-500-a12);
+  --status-success-border: var(--dsw-alias-state-success-primary);
 
-  --status-warning: #FF7D00;
-  --status-warning-hover: #D25F00;
-  --status-warning-bg: #FFF7E8;
-  --status-warning-bg-hover: #FFEBD0;
-  --status-warning-border: #FFCF8B;
+  --status-warning: var(--dsw-alias-state-warn-primary);
+  --status-warning-hover: var(--dsw-alias-state-warn-secondary);
+  --status-warning-bg: rgba(245, 158, 11, 0.1);
+  --status-warning-bg-hover: rgba(245, 158, 11, 0.18);
+  --status-warning-border: var(--dsw-alias-state-warn-primary);
 
-  --status-danger: #F53F3F;
-  --status-danger-hover: #CB2634;
-  --status-danger-bg: #FFECE8;
-  --status-danger-bg-hover: #FFDCD5;
-  --status-danger-border: #FDCDC5;
+  --status-danger: var(--dsw-alias-state-error-primary);
+  --status-danger-hover: var(--dsw-alias-state-error-secondary);
+  --status-danger-bg: rgba(242, 90, 90, 0.1);
+  --status-danger-bg-hover: rgba(242, 90, 90, 0.18);
+  --status-danger-border: var(--dsw-alias-state-error-primary);
 
   --radius-xs: 2px;
   --radius-sm: 4px;
@@ -71,8 +71,8 @@
   --shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.14);
   --shadow-xl: 0 18px 40px rgba(0, 0, 0, 0.20);
 
-  --font-sans: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Segoe UI", Arial, sans-serif;
-  --font-mono: "Consolas", "Courier New", "Microsoft YaHei", monospace;
+  --font-sans: var(--dsw-font-family);
+  --font-mono: var(--ds-font-family-code);
 }
 
 .sz-legal-report *,
@@ -252,10 +252,10 @@
 }
 
 .sz-legal-report .snapshot-grid-bg {
-  background-color: #F7F8FA;
+  background-color: var(--bg-hover);
   background-image:
-    linear-gradient(to right, rgba(29, 33, 41, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(29, 33, 41, 0.04) 1px, transparent 1px);
+    linear-gradient(to right, var(--border-light) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border-light) 1px, transparent 1px);
   background-size: 20px 20px;
 }
 
@@ -270,10 +270,10 @@
 }
 
 .sz-legal-report ::-webkit-scrollbar-thumb {
-  background: #C9CDD4;
+  background: var(--border-input);
   border-radius: 3px;
 }
 
 .sz-legal-report ::-webkit-scrollbar-thumb:hover {
-  background: #86909C;
+  background: var(--text-muted);
 }

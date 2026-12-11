@@ -127,7 +127,7 @@
   text-align: center;
   padding-bottom: 14px;
   margin-bottom: 6px;
-  border-bottom: 2px solid rgba(22, 93, 255, 0.8);
+  border-bottom: 2px solid var(--brand-primary);
 }
 
 .sz-legal-report .sz-doc-h1 {
@@ -176,7 +176,7 @@
 }
 
 .sz-legal-report .sz-doc-block--streaming {
-  background-color: rgba(247, 250, 255, 0.7);
+  background-color: var(--brand-light);
 }
 
 .sz-legal-report .sz-doc-p {
@@ -313,8 +313,8 @@
 }
 
 .sz-legal-report .sz-metric-tooltip-inner {
-  background-color: #1D2129;
-  color: #FFFFFF;
+  background-color: var(--dsw-alias-toast-bg);
+  color: var(--dsw-alias-toast-label);
   font-size: 12px;
   border-radius: var(--radius-sm);
   padding: 6px 10px;
@@ -326,7 +326,7 @@
 }
 
 .sz-legal-report .sz-tooltip-btn-blue {
-  color: #94BFFF;
+  color: var(--brand-border);
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -428,7 +428,7 @@
   width: 4px;
   height: 32px;
   border-radius: var(--radius-full);
-  background-color: rgba(134, 144, 156, 0.6);
+  background-color: var(--text-muted);
 }
 
 .sz-legal-report .sz-wb-resizer:hover .sz-wb-resizer-grip {
@@ -604,7 +604,7 @@
 
 .sz-legal-report .sz-step-list {
   border: 1px solid var(--border-subtle);
-  background-color: #FFFFFF;
+  background-color: var(--bg-surface);
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
@@ -643,7 +643,7 @@
 /* Step 3 Audit Table */
 .sz-legal-report .sz-audit-table-wrap {
   border: 1px solid var(--border-subtle);
-  background-color: #FFFFFF;
+  background-color: var(--bg-surface);
   border-radius: var(--radius-sm);
   overflow: auto;
   max-height: 220px;
@@ -702,7 +702,7 @@
 .sz-legal-report .sz-step4-head {
   padding: 10px 16px 8px;
   border-bottom: 1px solid var(--border-subtle);
-  background-color: #FFFFFF;
+  background-color: var(--bg-surface);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -797,7 +797,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  background-color: rgba(255, 255, 255, 0.96);
+  background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-sm);
@@ -873,7 +873,7 @@
 /* Bottom Evidence Audit Metadata */
 .sz-legal-report .sz-evidence-meta {
   border-top: 1px solid var(--border-subtle);
-  background-color: #FFFFFF;
+  background-color: var(--bg-surface);
   padding: 10px 16px;
   flex-shrink: 0;
   display: flex;
