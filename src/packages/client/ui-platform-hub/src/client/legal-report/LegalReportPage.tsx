@@ -19,7 +19,6 @@ import {
   INITIAL_SYSTEM_SKILLS,
   REPORT_TEMPLATES,
 } from './data/mockData.ts'
-import { WorkspaceView } from './components/WorkspaceView.tsx'
 import { ReportListView } from './components/ReportListView.tsx'
 import { ReportConfigView } from './components/ReportConfigView.tsx'
 import { ReportDetailView } from './components/ReportDetailView.tsx'
@@ -116,7 +115,7 @@ function nowTimestamp(): string {
 }
 
 export function LegalReportPage() {
-  const [view, setView] = useState<AppView>({ type: 'workspace' })
+  const [view, setView] = useState<AppView>({ type: 'report-list' })
   const [reports, setReports] = useState<DailyReportTask[]>(() =>
     loadFromStorage(STORAGE_KEYS.reports, createInitialReports),
   )
@@ -855,7 +854,7 @@ export function LegalReportPage() {
     setSkills(INITIAL_SYSTEM_SKILLS)
     setTemplates(REPORT_TEMPLATES)
     setSchedule(INITIAL_SCHEDULE_CONFIG)
-    setView({ type: 'workspace' })
+    setView({ type: 'report-list' })
     showToast('已恢复初始演示数据')
   }
 
@@ -912,15 +911,6 @@ export function LegalReportPage() {
 
   return (
     <div className="sz-legal-report">
-      {view.type === 'workspace' && (
-        <WorkspaceView
-          reports={reports}
-          onOpenDetail={handleOpenDetail}
-          onGoToReports={() =>{  setView({ type: 'report-list' }) }}
-          onResetDemo={handleResetDemo}
-        />
-      )}
-
       {view.type === 'report-list' && (
         <ReportListView
           reports={reports}
@@ -929,7 +919,7 @@ export function LegalReportPage() {
           activeRunIds={activeRunIds}
           onOpenConfig={() =>{  setView({ type: 'report-config' }) }}
           onOpenDetail={handleOpenDetail}
-          onBack={() =>{  setView({ type: 'workspace' }) }}
+          onResetDemo={handleResetDemo}
           onGenerateReport={handleGenerateReport}
           onRetryReport={(id) =>{  handleRetryReport(id) }}
           onDeleteReport={handleDeleteReport}

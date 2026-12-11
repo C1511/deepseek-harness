@@ -161,7 +161,6 @@ export interface ActiveTraceSelection {
 }
 
 export type AppView =
-  | { type: 'workspace' }
   | { type: 'report-list' }
   | { type: 'report-config' }
   | { type: 'report-detail'; reportId: string }

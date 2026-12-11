@@ -16,26 +16,25 @@ describe('LegalReportPage', () => {
     agUiOrchestrator.cancelAll()
   })
 
-  it('opens the workbench and keeps report navigation inside the main panel', () => {
+  it('opens the report list directly and keeps configuration navigation inside the main panel', () => {
     render(<LegalReportPage />)
 
-    expect(screen.getByRole('heading', { name: '用户工作台' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '全部法制报告' }))
     expect(screen.getByRole('heading', { name: '法制报告' })).toBeTruthy()
-
-    fireEvent.click(screen.getByRole('button', { name: '返回工作台' }))
-    expect(screen.getByRole('heading', { name: '用户工作台' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '返回工作台' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '日报配置' }))
+    expect(screen.getByRole('heading', { name: '日报配置', level: 1 })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '返回法制报告' }))
+    expect(screen.getByRole('heading', { name: '法制报告' })).toBeTruthy()
   })
 
   it('restores the initial demonstration reports', () => {
     localStorage.setItem('szys_platform_v1_reports', '[]')
     render(<LegalReportPage />)
 
-    expect(screen.getByText('暂无待查看报告')).toBeTruthy()
+    expect(screen.queryByText(/公安法制执法监督日报/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '重置演示数据' }))
 
-    expect(screen.queryByText('暂无待查看报告')).toBeNull()
-    expect(screen.getAllByRole('button', { name: '查看' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/公安法制执法监督日报/).length).toBeGreaterThan(0)
   })
 })
 

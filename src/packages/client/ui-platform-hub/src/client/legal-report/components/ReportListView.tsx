@@ -29,7 +29,7 @@ interface ReportListViewProps {
   activeRunIds: Record<string, boolean>
   onOpenConfig: () => void
   onOpenDetail: (reportId: string) => void
-  onBack: () => void
+  onResetDemo: () => void
   onGenerateReport: (
     statDate: string,
     options?: {
@@ -57,7 +57,7 @@ export const ReportListView: React.FC<ReportListViewProps> = ({
   activeRunIds,
   onOpenConfig,
   onOpenDetail,
-  onBack,
+  onResetDemo,
   onGenerateReport,
   onRetryReport,
   onDeleteReport,
@@ -248,12 +248,6 @@ export const ReportListView: React.FC<ReportListViewProps> = ({
       {/* Top Header Bar */}
       <header className="sz-header">
         <div className="sz-header-left sz-legal-report-list-heading">
-          <button
-            type="button"
-            onClick={onBack}
-            className="sz-btn sz-btn-secondary sz-btn-sm"
-          >
-            {legalReportT('legalReport.components.ReportListView.17')}</button>
           <h1 className="sz-page-title">{legalReportT('legalReport.components.ReportListView.18')}</h1>
 
           <nav className="sz-header-tabs" aria-label={legalReportT('legalReport.components.ReportListView.19')}>
@@ -287,6 +281,15 @@ export const ReportListView: React.FC<ReportListViewProps> = ({
 
         {activeTab === 'daily' && (
           <div className="sz-header-actions">
+            <button
+              type="button"
+              onClick={onResetDemo}
+              className="sz-btn sz-btn-outline"
+              title={legalReportT('legalReport.components.ReportListView.resetDemoTitle')}
+            >
+              <RotateCcw className="sz-icon-14 sz-text-secondary" />
+              <span>{legalReportT('legalReport.components.ReportListView.resetDemo')}</span>
+            </button>
             <button
               type="button"
               onClick={onOpenConfig}

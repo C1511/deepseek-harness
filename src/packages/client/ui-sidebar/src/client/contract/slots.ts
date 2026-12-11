@@ -115,6 +115,8 @@ export interface SidebarPanelMetadata {
   order: number
   /** Row title and accessible name: resolved label, or the id when omitted. */
   label: string
+  /** Parent launcher when this panel is presented as a second-level drawer item. */
+  parentId?: MainPanelId | undefined
 }
 
 /** One customizable panel launcher listed in the More menu. */

@@ -274,7 +274,7 @@ export function apply(ctx: ClientContext): void {
       label: () => t('panel.knowledge'),
     }, KnowledgeBaseIcon)
     yield ctx.slots.register({
-      name: 'sidebar.panellist', id: LEGAL_REPORT_PANEL, order: 60, locale: NS,
+      name: 'sidebar.panellist', id: LEGAL_REPORT_PANEL, parentId: AGENTS_PANEL, order: 60, locale: NS,
       label: () => t('panel.legalReport'),
     }, LegalReportIcon)
   })
