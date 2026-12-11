@@ -5,6 +5,7 @@ export const zh = {
   'panel.skills': 'Skills 中心',
   'panel.agents': '智能体中心',
   'panel.knowledge': '警用知识库',
+  'panel.legalReport': '法制报告智能体',
 
   'common.refresh': '刷新',
 
@@ -183,6 +184,7 @@ export const en = {
   'panel.skills': 'Skills center',
   'panel.agents': 'Agent center',
   'panel.knowledge': 'Police knowledge base',
+  'panel.legalReport': 'Legal report agent',
 
   'common.refresh': 'Refresh',
 
