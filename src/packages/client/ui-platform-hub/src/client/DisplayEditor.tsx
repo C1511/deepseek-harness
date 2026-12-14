@@ -51,20 +51,20 @@ export function DisplayEditor({ kind, target, shown, save, onSaved, t }: Display
   }
   if (!open) return <Button size="sm" variant="ghost" onClick={begin}>{t('skills.editDisplay')}</Button>
   return (
-    <div style={{ display: 'grid', gap: 6, marginTop: 8, width: '100%' }}>
-      <label className={css.rowMeta}>
+    <div className={css.displayEditor}>
+      <label className={css.displayField}>
         {t('skills.displayName')}
         <input className={css.select} value={displayName} maxLength={60}
           placeholder={t('skills.displayNamePlaceholder')} onChange={(event) => { setDisplayName(event.target.value) }} />
       </label>
-      <label className={css.rowMeta}>
+      <label className={css.displayField}>
         {t('skills.descriptionLabel')}
         <input className={css.select} value={description} maxLength={300}
           placeholder={t('skills.descriptionPlaceholder')} onChange={(event) => { setDescription(event.target.value) }} />
       </label>
-      <span className={css.rowMeta}>{t('skills.displayHint')}</span>
+      <span className={css.displayHint}>{t('skills.displayHint')}</span>
       {message === '' ? null : <span className={css.error}>{message}</span>}
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div className={css.buttonGroup}>
         <Button size="sm" variant="primary" disabled={saving} onClick={submit}>
           {saving ? t('skills.savingDisplay') : t('skills.saveDisplay')}
         </Button>

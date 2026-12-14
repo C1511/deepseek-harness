@@ -166,3 +166,18 @@
 .expander[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
+
+:global([data-no-flex-gap]) .rowText,
+:global([data-no-flex-gap]) .arrows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+:global([data-no-flex-gap]) .control > * + * {
+  margin-inline-start: 8px;
+}
+
+:global([data-no-flex-gap]) .row:not(.stacked) > * + * {
+  margin-inline-start: 8px;
+}

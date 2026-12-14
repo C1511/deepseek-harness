@@ -3,8 +3,11 @@
  * columns scroll, so shrinking the height keeps Open/Cancel reachable
  * instead of clipping them below a fixed overlay. */
 .dialog.dialog {
-  width: min(680px, 100%);
-  height: min(500px, calc(100dvh - 32px));
+  width: 680px;
+  max-width: 100%;
+  height: 500px;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   padding: 0;
   gap: 0;
   /* The Modal card is an l2 surface and the columns below scroll on it:
@@ -401,7 +404,8 @@
 
 /* Nested create dialog (figma 813:23278): a small centered card. */
 .createDialog.createDialog {
-  width: min(380px, 100%);
+  width: 380px;
+  max-width: 100%;
   padding: 0;
   gap: 0;
 }

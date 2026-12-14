@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: Service
+metadata: {name: postgres}
+spec:
+  selector: {app: dsh-postgresql}
+  ports: [{name: postgres, port: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: postgres}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector: {matchLabels: {app: dsh-postgresql}}
+  template:
+    metadata: {labels: {app: dsh-postgresql}}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: {{ .Values.hostname | quote }}}
+      containers:
+        - name: postgres
+          image: {{ .Values.image | quote }}
+          imagePullPolicy: {{ .Values.pullPolicy }}
+          args: ["-c", "max_connections={{ .Values.maxConnections }}"]
+          env:
+            - {name: POSTGRES_DB, value: dsh}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.secret }}, key: password}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          resources:
+            requests: {cpu: 500m, memory: 512Mi}
+            limits: {cpu: "4", memory: 4Gi}
+          readinessProbe:
+            exec: {command: [pg_isready, -U, postgres, -d, dsh]}
+          volumeMounts:
+            - {name: disk, mountPath: /var/lib/postgresql/data}
+            - {name: socket, mountPath: /var/run/postgresql}
+      volumes:
+        - name: disk
+          hostPath: {path: {{ (printf "%s/%s/postgres" (.Values.dataParent | trimSuffix "/") .Release.Namespace) | quote }}, type: DirectoryOrCreate}
+        - name: socket
+          hostPath: {path: {{ printf "%s-socket" (printf "%s/%s/postgres" (.Values.dataParent | trimSuffix "/") .Release.Namespace) | quote }}, type: DirectoryOrCreate}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: dsh-postgresql}
+spec:
+  podSelector: {matchLabels: {app: dsh-postgresql}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {dsh-role: portal}}
+        - podSelector: {matchLabels: {dsh-role: user}}
+      ports: [{protocol: TCP, port: 5432}]

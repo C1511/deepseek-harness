@@ -235,3 +235,38 @@
   line-height: 18px;
   color: var(--dsw-alias-state-error-primary);
 }
+
+:global([data-no-flex-gap]) .stack,
+:global([data-no-flex-gap]) .body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+:global([data-no-flex-gap]) .workspace > * + * {
+  margin-inline-start: 4px;
+}
+
+:global([data-no-flex-gap]) .headline {
+  margin: -6px -5px;
+}
+
+:global([data-no-flex-gap]) .headline > * {
+  margin: 6px 5px;
+}
+
+:global([data-no-flex-gap]) .titleGroup > :first-child {
+  margin-right: 7px;
+}
+
+:global([data-no-flex-gap]) .titleGroup {
+  margin-right: -2px;
+}
+
+:global([data-no-flex-gap]) .titleGroup > * {
+  margin-bottom: 4px;
+}
+
+:global([data-no-flex-gap]) .headline > .titleGroup {
+  margin-bottom: 2px;
+}

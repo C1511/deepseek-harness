@@ -16,3 +16,27 @@
 @media (max-width: 600px) { .entry { padding: 5px 7px; gap: 4px; } }
 .entry { min-width: 0; max-width: 100%; }
 .entryLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+:global([data-no-flex-gap]) .root {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+:global([data-no-flex-gap]) .row {
+  margin-right: -4px;
+  margin-bottom: -4px;
+}
+
+:global([data-no-flex-gap]) .row > * {
+  margin-right: 4px;
+  margin-bottom: 4px;
+}
+
+:global([data-no-flex-gap]) .entryLabel {
+  margin-inline-start: 6px;
+}
+
+@media (max-width: 600px) {
+  :global([data-no-flex-gap]) .entryLabel { margin-inline-start: 4px; }
+}

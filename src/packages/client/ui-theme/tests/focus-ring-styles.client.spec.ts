@@ -41,8 +41,18 @@ describe('focus styles', () => {
     // Chromium's `auto 1px`; omitting the style is what keeps `outline: none` paintless.
     expect(rules.find(rule => rule.selectors.includes(':focus-visible'))?.declarations)
       .toEqual([['outline-color', FALLBACK], ['outline-width', `var(${WIDTH})`]])
-    expect(rules.flatMap(rule => rule.declarations).map(([property]) => property)).not.toContain('outline-style')
-    expect(rules.flatMap(rule => rule.declarations).map(([property]) => property)).not.toContain('outline')
+    const nativeProperties = rules.filter(rule => !rule.selectors.some(s => s.includes('[data-legacy-focus]')))
+      .flatMap(rule => rule.declarations.map(([property]) => property))
+    expect(nativeProperties).not.toContain('outline-style')
+    expect(nativeProperties).not.toContain('outline')
+  })
+
+  it('suppresses legacy pointer outlines and gives keyboard navigation a neutral focus indicator', () => {
+    expect(rules.find(rule => rule.selectors.includes('html[data-legacy-focus] body :focus'))?.declarations)
+      .toContainEqual(['outline', 'none'])
+    const keyboard = rules.find(rule => rule.selectors.some(s => s.includes("[data-legacy-focus][data-input-modality='keyboard']")))
+    expect(keyboard?.declarations).toContainEqual([COLOR, 'var(--dsw-alias-label-secondary, #62676e)'])
+    expect(keyboard?.declarations).toContainEqual(['outline', `1px dashed var(${COLOR})`])
   })
 
   it('pairs pointer suppression with the modality publisher and leaves editable controls alone', () => {

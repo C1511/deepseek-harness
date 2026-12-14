@@ -1,0 +1,77 @@
+{{- $prefix := default "dsh" (get (default dict .Values.cookiePrefixes) .Release.Namespace) -}}
+{{- with .Values.postgres -}}
+{{- $prefix = coalesce .cookiePrefix (get (.cookiePrefixes | default dict) $.Release.Namespace) (replace "-" "_" $.Release.Namespace) -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-zA-Z0-9_.-]+$" $prefix) -}}
+{{- fail "Invalid DSH cookie prefix" -}}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: {{ .Release.Name }}-nginx}
+data:
+  default.conf: |
+    map $http_upgrade $dsh_connection { default upgrade; '' close; }
+    # Filter only the uncompressed workbench boot page, never the API or assets.
+    map $request_uri $dsh_boot {
+      default 0;
+      ~^/u/[a-z0-9_-]+/(index[.]html)?([?]|$) 1;
+    }
+    map $dsh_boot $dsh_encoding { default $http_accept_encoding; 1 identity; }
+    map $dsh_boot $dsh_head { default ""; 1 "<head>"; }
+    map $dsh_boot $dsh_old_meta {
+      default "";
+      1 '<meta name="dsh-portal-csrf-cookie" content="dsh_csrf">';
+    }
+    server {
+      listen 8443 ssl;
+      ssl_certificate /tls/tls.crt;
+      ssl_certificate_key /tls/tls.key;
+      ssl_protocols TLSv1.2 TLSv1.3;
+      resolver kube-dns.kube-system.svc.{{ .Values.clusterDomain }} valid=15s ipv6=off;
+      access_log off;
+      client_max_body_size 300m;
+      proxy_http_version 1.1;
+      proxy_set_header Host $http_host;
+      proxy_set_header Accept-Encoding $dsh_encoding;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-For $remote_addr;
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection $dsh_connection;
+      proxy_read_timeout 3600s;
+      proxy_send_timeout 3600s;
+      proxy_buffering off;
+      proxy_request_buffering off;
+      add_header X-Content-Type-Options nosniff always;
+      add_header Referrer-Policy same-origin always;
+      location = /_dsh/auth {
+        internal;
+        proxy_pass http://127.0.0.1:3100/_dsh/auth;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Original-URI $request_uri;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+      }
+      location ~ ^/u/[a-z0-9_-]+$ { return 301 $uri/$is_args$args; }
+      location ~ ^/u/[a-z0-9_-]+/api/ {
+        auth_request /_dsh/auth;
+        auth_request_set $api_backend $upstream_http_x_dsh_upstream;
+        rewrite ^/u/[^/]+/(.*)$ /$1 break;
+        proxy_pass http://$api_backend;
+      }
+      location /u/ {
+        sub_filter '$dsh_old_meta' '';
+        sub_filter '$dsh_head' '<head><meta name="dsh-portal-csrf-cookie" content="{{ $prefix }}_csrf">';
+        auth_request /_dsh/auth;
+        auth_request_set $user_backend $upstream_http_x_dsh_upstream;
+        rewrite ^/u/[^/]+/(.*)$ /$1 break;
+        proxy_pass http://$user_backend;
+        proxy_intercept_errors on;
+        error_page 401 502 503 504 = @launch;
+        error_page 403 = @denied;
+      }
+      location @launch { return 302 /_dsh/launch; }
+      location @denied { return 302 /_dsh/error?type=denied; }
+      location / { proxy_pass http://127.0.0.1:3100; }
+    }

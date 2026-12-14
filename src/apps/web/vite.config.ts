@@ -1,7 +1,8 @@
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig, transformWithEsbuild } from 'vite'
+import { build } from 'esbuild'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { clientBuildEnvironmentDefines } from '../../scripts/client-build-environment.ts'
@@ -59,31 +60,29 @@ function brandPublicAssets(): Plugin {
 }
 
 /**
- * Government builds may run on engines that predate CSS anchor positioning
- * (Chromium < 125), which every menu and popover positions with. Emit the
- * vendored polyfill and its bootstrap beside index.html for that profile only;
- * the bootstrap re-checks native support, so a modern engine stays untouched.
- *
- * The bootstrap tag is a classic script, not a module: module scripts are
- * deferred, so they run after the document is parsed, while the host injects
- * parser-time inline scripts (the boot-readiness tail, for one) that need the
- * API fills this file installs. The bootstrap has no static imports, so classic
- * execution stays valid and blocks only for its own byte count.
+ * The host writes parser-time scripts before Vite's module entry. Install the
+ * platform APIs with a classic script, and keep the anchor engine lazy.
  */
 function anchorPolyfill(): Plugin {
-  const gov = process.env.DSH_CLIENT_BUILD_PROFILE === 'gov'
-  const files = ['bootstrap.js', 'css-anchor-positioning-fn.js']
   return {
     name: 'dsh-anchor-polyfill',
-    apply: () => gov,
     async generateBundle() {
-      for (const name of files) {
-        this.emitFile({
-          type: 'asset',
-          fileName: `anchor-polyfill/${name}`,
-          source: await readFile(src(`./anchor-polyfill/${name}`)),
-        })
-      }
+      const bootstrap = await build({
+        entryPoints: [src('./anchor-polyfill/bootstrap.js')],
+        bundle: true,
+        external: ['./css-anchor-positioning-fn.js'],
+        target: 'chrome75',
+        format: 'iife',
+        minify: true,
+        write: false,
+      })
+      this.emitFile({
+        type: 'asset', fileName: 'anchor-polyfill/bootstrap.js', source: bootstrap.outputFiles[0].contents,
+      })
+      const name = 'css-anchor-positioning-fn.js'
+      const vendor = await readFile(src(`./anchor-polyfill/${name}`), 'utf8')
+      const { code } = await transformWithEsbuild(vendor, name, { target: 'chrome75', minify: true })
+      this.emitFile({ type: 'asset', fileName: `anchor-polyfill/${name}`, source: code })
     },
     transformIndexHtml() {
       return [{
@@ -268,12 +267,8 @@ export default defineConfig({
     productWebBundleIsolation(src('../..'), src('.')),
   ],
   build: {
-    // Intranet machines still run Chromium 103, so the bundle may use nothing
-    // newer than that (the worker bootstrap's top-level await predates it). The
-    // anchor polyfill covers what this target cannot lower, and CSS keeps its
-    // own fallbacks for `dvh` and friends.
-    target: 'chrome103',
-    cssTarget: 'chrome103',
+    target: 'chrome75',
+    cssTarget: 'chrome75',
     sourcemap: true,
     rollupOptions: {
       input: {

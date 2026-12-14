@@ -109,8 +109,11 @@
   /* Rows size the card up to its visible bounds; longer names ellipsize. */
   width: fit-content;
   height: fit-content;
+  min-width: 240px;
   min-width: min(240px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   max-width: min(420px, calc(100vw - 24px));
+  max-height: calc(100vh - 96px);
   max-height: min(360px, calc(100dvh - 96px));
   overflow: hidden;
   padding: 4px;
@@ -403,4 +406,19 @@
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   line-height: 20px;
+}
+
+:global([data-no-flex-gap]) .triggerEffort,
+:global([data-no-flex-gap]) .chevron,
+:global([data-no-flex-gap]) .trigger > :last-child:not(.triggerLabel) {
+  margin-inline-start: 4px;
+}
+
+:global([data-no-flex-gap]) .cell > * + *,
+:global([data-no-flex-gap]) .option > * + * {
+  margin-inline-start: 6px;
+}
+
+:global([data-no-flex-gap]) .badgedName > * + * {
+  margin-inline-start: 4px;
 }

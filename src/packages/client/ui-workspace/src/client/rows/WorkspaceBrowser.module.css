@@ -647,3 +647,17 @@
     transition: none;
   }
 }
+
+:global([data-no-flex-gap]) .headerActions > * + * {
+  margin-inline-start: 4px;
+}
+
+:global([data-no-flex-gap]) .skeletonBars {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+:global([data-no-flex-gap]) .emptyState > * + * {
+  margin-top: 8px;
+}

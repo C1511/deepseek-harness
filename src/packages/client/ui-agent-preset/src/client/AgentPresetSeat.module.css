@@ -142,3 +142,13 @@
   color: var(--dsw-alias-label-caption);
   white-space: normal;
 }
+
+:global([data-no-flex-gap]) .seat > * + * {
+  margin-inline-start: 4px;
+}
+
+:global([data-no-flex-gap]) .item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}

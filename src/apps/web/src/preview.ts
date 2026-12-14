@@ -10,5 +10,7 @@ import {
 } from '@deepseek-ai/dsh-experimental-webworker-runtime/client'
 
 const image = `preview/${IMAGE_FILE_NAME}`
-const source = await chooseWorkerHostSource({ image })
-await connectWorkerHost(new DshWorker({ name: 'dsh-host' }), { image, overlays: source.overlays })
+// The chooser installs the boot gate synchronously before the page entry runs.
+void chooseWorkerHostSource({ image }).then(source =>
+  connectWorkerHost(new DshWorker({ name: 'dsh-host' }), { image, overlays: source.overlays }),
+).catch(console.error)

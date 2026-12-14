@@ -239,6 +239,45 @@ export class PlatformResources {
     return this.#publish(actor, `发布智能体（${normalized.length} 个）`)
   }
 
+  /** 在工作区同一磁盘上预写，再一次性发布，避免半上传的技能阻止重试。 */
+  async uploadSkill(workspace, name, files) {
+    if (!SKILL_NAME.test(name)) throw badRequest('技能名不合法')
+    const own = async file => {
+      if (process.getuid?.() === 0) await fsp.chown(file, this.config.dshUid, this.config.dshGid)
+    }
+    const parent = path.join(workspace, '.dsh', 'skills')
+    for (const dir of [path.dirname(parent), parent]) {
+      const created = await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
+      if (!(await this.#isPrivateDirectory(dir))) throw badRequest('技能路径不是独立目录')
+      if (created) await own(dir)
+    }
+    const target = path.join(parent, name)
+    const existing = await fsp.lstat(target).catch(err => {
+      if (err.code !== 'ENOENT') throw err
+    })
+    if (existing) throw Object.assign(new Error('同名技能已存在'), { code: 'EEXIST' })
+    const staging = await fsp.mkdtemp(path.join(path.dirname(workspace), '.upload-'))
+    try {
+      for (const { rel, buffer } of files) {
+        const parts = skillFilePath(rel).split('/')
+        let dir = staging
+        for (const part of parts.slice(0, -1)) {
+          dir = path.join(dir, part)
+          if (await fsp.mkdir(dir, { recursive: true, mode: 0o700 })) await own(dir)
+        }
+        const file = path.join(dir, parts.at(-1))
+        await fsp.writeFile(file, buffer, { flag: 'wx', mode: 0o600 })
+        await own(file)
+      }
+      await own(staging)
+      if (!(await this.#isPrivateDirectory(parent))) throw badRequest('技能路径已变化')
+      await fsp.rename(staging, target)
+    } catch (err) {
+      await fsp.rm(staging, { recursive: true, force: true })
+      throw err
+    }
+  }
+
   /** 列出某个用户可申请发布的个人技能（工作区与个人 home）。 */
   async listPersonalSkills(user) {
     if (!user?.uuid) return []
@@ -260,8 +299,7 @@ export class PlatformResources {
         const key = `${root.source}:${entry.name}`
         if (seenNames.has(key)) continue
         const dir = path.join(root.dir, entry.name)
-        const hasSkill = await fsp.stat(path.join(dir, 'SKILL.md')).then(() => true).catch(() => false)
-        if (!hasSkill) continue
+        if (!(await this.#hasPersonalSkill(dir))) continue
         try {
           const meta = await this.#skillMeta(dir)
           seenNames.add(key)
@@ -290,9 +328,14 @@ export class PlatformResources {
    * @returns 来源与目录对，按工作区、个人 home 顺序。
    */
   async #personalSkillRoots(base) {
-    const roots = [
-      { source: 'workspace', dir: path.join(base, 'workspace', '.dsh', 'skills') },
-    ]
+    const workspace = path.join(this.config.workspaceRoot || this.config.usersDir, path.basename(base), 'workspace')
+    const roots = []
+    const addRoots = (source, dir) => {
+      for (const folder of ['.dsh', '.agents']) {
+        roots.push({ source, dir: path.join(dir, folder, 'skills') })
+      }
+    }
+    addRoots('workspace', workspace)
     const walk = async (dir, depth) => {
       if (depth > 2) return
       let entries = []
@@ -304,13 +347,33 @@ export class PlatformResources {
       for (const entry of entries) {
         if (!entry.isDirectory() || entry.name.startsWith('.')) continue
         const child = path.join(dir, entry.name)
-        roots.push({ source: 'workspace', dir: path.join(child, '.dsh', 'skills') })
+        addRoots('workspace', child)
         await walk(child, depth + 1)
       }
     }
-    await walk(path.join(base, 'workspace'), 1)
+    if (await this.#isPrivateDirectory(workspace)) await walk(workspace, 1)
     roots.push({ source: 'home', dir: path.join(base, 'home', 'skills') })
-    return roots
+    addRoots('home', path.join(base, 'user-home'))
+    const readable = []
+    for (const root of roots) {
+      if (await this.#isPrivateDirectory(root.dir)) readable.push(root)
+    }
+    return readable
+  }
+
+  // The portal can see every account. Never resolve user-created links to
+  // other mounts when listing or publishing a skill.
+  async #isPrivateDirectory(dir) {
+    try {
+      return (await fsp.realpath(dir)) === path.resolve(dir) && (await fsp.lstat(dir)).isDirectory()
+    } catch {
+      return false
+    }
+  }
+
+  async #hasPersonalSkill(dir) {
+    if (!(await this.#isPrivateDirectory(dir))) return false
+    return fsp.lstat(path.join(dir, 'SKILL.md')).then(stat => stat.isFile()).catch(() => false)
   }
 
   /** 用户提交个人技能发布申请。 */
@@ -327,7 +390,7 @@ export class PlatformResources {
     for (const root of roots) {
       if (root.source !== source) continue
       const candidate = path.join(root.dir, name)
-      if (await fsp.stat(path.join(candidate, 'SKILL.md')).then(() => true).catch(() => false)) {
+      if (await this.#hasPersonalSkill(candidate)) {
         dir = candidate
         break
       }
@@ -338,7 +401,11 @@ export class PlatformResources {
     const id = `${name}-${randomBytes(4).toString('hex')}`
     const dest = path.join(this.pendingDir, id)
     await fsp.rm(dest, { recursive: true, force: true })
-    await fsp.cp(dir, dest, { recursive: true })
+    for (const file of files) {
+      const target = path.join(dest, file.path)
+      await fsp.mkdir(path.dirname(target), { recursive: true })
+      await fsp.writeFile(target, file.data, { flag: 'wx' })
+    }
     const item = { id, user: user.name, name, source, at: new Date().toISOString(), status: 'pending' }
     this.pending.push(item)
     await this.#savePending()
@@ -480,11 +547,21 @@ export class PlatformResources {
     if (!/^[0-9]{14}-[0-9a-f]{6}$/.test(String(id ?? ''))) throw badRequest('快照 id 不合法')
     const dir = path.join(this.historyDir, id)
     const meta = JSON.parse(await fsp.readFile(path.join(dir, 'meta.json'), 'utf8'))
-    await fsp.rm(this.skillsDir, { recursive: true, force: true })
-    await fsp.mkdir(this.skillsDir, { recursive: true, mode: 0o755 })
     const snapshotSkills = path.join(dir, 'skills')
-    const hasSnapshot = await fsp.stat(snapshotSkills).then(() => true).catch(() => false)
-    if (hasSnapshot) await fsp.cp(snapshotSkills, this.skillsDir, { recursive: true })
+    // Docker bind mounts and Kubernetes subPath mounts pin the directory inode.
+    // Stage the entire snapshot before changing any live entries.
+    const staged = await fsp.mkdtemp(path.join(path.dirname(this.skillsDir), '.rollback-'))
+    try {
+      await fsp.cp(snapshotSkills, staged, { recursive: true })
+      for (const name of await fsp.readdir(this.skillsDir)) {
+        await fsp.rm(path.join(this.skillsDir, name), { recursive: true, force: true })
+      }
+      for (const name of await fsp.readdir(staged)) {
+        await fsp.rename(path.join(staged, name), path.join(this.skillsDir, name))
+      }
+    } finally {
+      await fsp.rm(staged, { recursive: true, force: true })
+    }
     this.mcp = this.#loadMapped(meta.mcp, (entry) => this.#normalizeMcp(entry))
     this.agents = this.#loadMapped(meta.agents, (entry) => this.#normalizeAgent(entry))
     await writeTextAtomic(this.mcpFile, `${JSON.stringify({ version: 1, servers: this.mcp }, null, 2)}\n`)
@@ -510,6 +587,9 @@ export class PlatformResources {
       '    providerName: platform-shared',
       '    includeDefaultRoots: true',
       '    customSkillDirs:',
+      `      - ${yamlString('/workspace/.dsh/skills')}`,
+      `      - ${yamlString('/workspace/.agents/skills')}`,
+      `      - ${yamlString('/home/node/.dsh/skills')}`,
       `      - ${yamlString('/opt/dsh/shared/skills')}`,
       '    watch: true',
     ]
@@ -538,6 +618,8 @@ export class PlatformResources {
       for (const id of models) {
         lines.push(`          - id: ${yamlPlain(id)}`)
         lines.push(`            name: ${yamlPlain(id)}`)
+        if (this.config.vllmContextWindow > 0) lines.push(`            contextWindow: ${this.config.vllmContextWindow}`)
+        if (this.config.vllmMaxTokens > 0) lines.push(`            maxTokens: ${this.config.vllmMaxTokens}`)
         lines.push("            reasoningEfforts: { 'off': null, low: low, medium: medium, high: high }")
       }
     }

@@ -21,3 +21,17 @@
 .installForm { padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l3); }
 .installForm summary { color: var(--dsw-alias-label-secondary); font-size: 13px; cursor: pointer; padding: 6px 0; }
 .installActions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+
+:global([data-no-flex-gap]) .section,
+:global([data-no-flex-gap]) .field,
+:global([data-no-flex-gap]) .card,
+:global([data-no-flex-gap]) .installForm,
+:global([data-no-flex-gap]) .advanced {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+:global([data-no-flex-gap]) .toolbar > * + * {
+  margin-inline-start: 12px;
+}

@@ -11,6 +11,8 @@ import { migrateProfileFile } from './profile.mjs'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const TOKEN_LINE = /dsh web:\s+(https?:\/\/\S+)/
 
+class StorageError extends Error {}
+
 export function extractToken(logText) {
   let token = null
   for (const line of String(logText ?? '').split('\n')) {
@@ -54,6 +56,18 @@ export class Scheduler {
 
   async init() {
     await this.driver.ensureNetwork?.(this.config.dshNetwork)
+    if (this.driver.reconcile) {
+      for (const user of this.store.listUsers()) {
+        if (!Number.isInteger(user.slot)) continue
+        try {
+          await this.driver.reconcile(this.containerName(user), async () => this.#containerSpec(user, await this.#ensureDirs(user)))
+        } catch (err) {
+          if (!(err instanceof StorageError)) throw err
+          Object.assign(this.state(user.name), { status: 'failed', error: err.message, reconcilePending: true })
+          log.error('账号存储检查失败', { user: user.name, error: err.message })
+        }
+      }
+    }
     this.timer = setInterval(() => {
       this.#healthCheck().catch((err) => log.warn('健康检查失败', { error: err.message }))
     }, this.config.healthIntervalMs)
@@ -66,6 +80,10 @@ export class Scheduler {
 
   hostPort(user) {
     return this.config.portBase + user.slot
+  }
+
+  endpoint(user) {
+    return this.driver.endpoint?.(this.containerName(user)) ?? { host: '127.0.0.1', port: this.hostPort(user) }
   }
 
   state(name) {
@@ -96,7 +114,7 @@ export class Scheduler {
     const state = this.peek(user.name)
     return {
       slot: user.slot,
-      port: Number.isInteger(user.slot) ? this.hostPort(user) : null,
+      port: Number.isInteger(user.slot) ? this.endpoint(user).port : null,
       status: state?.status ?? 'stopped',
       error: state?.error ?? null,
       startedAt: state?.startedAt ?? null,
@@ -160,6 +178,10 @@ export class Scheduler {
   async restart(user) {
     await this.stop(user)
     return this.ensureReady(user)
+  }
+
+  async prepareWorkspace(user) {
+    return (await this.#ensureDirs(user)).workspace
   }
 
   /** 停止并删除容器，用于账号删除；不影响数据目录。 */
@@ -229,6 +251,10 @@ export class Scheduler {
     state.cookies = null
     const name = this.containerName(user)
     const dirs = await this.#ensureDirs(user)
+    if (state.reconcilePending) {
+      await this.driver.reconcile(name, () => this.#containerSpec(user, dirs))
+      state.reconcilePending = false
+    }
 
     let info = await this.driver.inspect(name)
     if (!info) {
@@ -249,7 +275,7 @@ export class Scheduler {
     state.token = token
     if (!state.cookies) throw new Error('未能换取实例访问凭据')
     state.status = 'ready'
-    log.info('实例已就绪', { user: user.name, port: this.hostPort(user) })
+    log.info('实例已就绪', { user: user.name, port: this.endpoint(user).port })
   }
 
   async #waitForToken(user, state, name) {
@@ -258,6 +284,11 @@ export class Scheduler {
     while (Date.now() < deadline && !this.closed) {
       const info = await this.driver.inspect(name)
       if (!info) throw new Error('实例容器已不存在')
+      if (info.State?.Pending) {
+        lastError = info.State.Reason || '等待 Kubernetes Pod 就绪'
+        await sleep(1000)
+        continue
+      }
       if (!info.State?.Running) {
         lastError = `实例已退出（exit code ${info.State?.ExitCode ?? '未知'}）`
         if ((info.RestartCount ?? 0) > state.restartBase) {
@@ -272,6 +303,8 @@ export class Scheduler {
       if (token) {
         const cookies = await this.#exchange(user, token)
         if (cookies) {
+          state.containerId = info.Id
+          state.restartBase = info.RestartCount ?? 0
           state.cookies = cookies
           return token
         }
@@ -293,8 +326,7 @@ export class Scheduler {
   #get(user, requestPath) {
     return new Promise((resolve) => {
       const req = http.request({
-        host: '127.0.0.1',
-        port: this.hostPort(user),
+        ...this.endpoint(user),
         method: 'GET',
         path: requestPath,
         headers: {
@@ -316,12 +348,30 @@ export class Scheduler {
   async #ensureDirs(user) {
     const base = joinPath(this.config.usersDir, user.uuid)
     const home = joinPath(base, 'home')
-    const workspace = joinPath(base, 'workspace')
-    await fsp.mkdir(home, { recursive: true, mode: 0o700 })
-    await fsp.mkdir(workspace, { recursive: true, mode: 0o700 })
+    const userHome = joinPath(base, 'user-home')
+    const workspace = joinPath(this.config.workspaceRoot || this.config.usersDir, user.uuid, 'workspace')
+    const profile = joinPath(home, 'profiles', 'web', 'cordis.patch.yml')
+    // An existing profile and a missing external workspace usually indicate a
+    // partial restore or a different node. Never mask that with an empty mount.
+    if (this.config.workspaceRoot) {
+      const exists = file => fsp.lstat(file).catch(error => {
+        if (error.code !== 'ENOENT') throw error
+      })
+      if (await exists(profile) && !(await exists(workspace))) {
+        throw new StorageError(`缺少已有账号的工作区，请检查节点磁盘或恢复备份：${workspace}`)
+      }
+    }
+    for (const dir of new Set([base, joinPath(workspace, '..'), home, userHome, workspace])) {
+      try {
+        await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
+        if (!(await fsp.lstat(dir)).isDirectory()) throw new StorageError(`用户挂载路径不是独立目录：${dir}`)
+      } catch (err) {
+        if (err.code !== 'EEXIST') throw err
+        throw new StorageError(`用户挂载路径不是独立目录：${dir}`)
+      }
+    }
 
     // 旧 profile 迁移：补齐平台统一模型密钥的引用，并关闭首启 API Key 引导
-    const profile = joinPath(home, 'profiles', 'web', 'cordis.patch.yml')
     try {
       if (await migrateProfileFile(profile)) {
         log.info('已迁移用户 profile', { user: user.name })
@@ -343,24 +393,41 @@ export class Scheduler {
       /* 文件不存在或平台不支持 chown，忽略 */
     }
 
-    for (const dir of [base, home, workspace]) {
+    for (const dir of [base, home, userHome, workspace]) {
       try {
         await fsp.chown(dir, this.config.dshUid, this.config.dshGid)
       } catch {
         /* 非 root 或 Windows 下忽略 */
       }
     }
-    return { base, home, workspace }
+    return { base, home, userHome, workspace }
   }
 
   async #containerSpec(user, dirs) {
     const port = this.hostPort(user)
     const binds = [
       `${dirs.home}:/var/lib/dsh`,
+      `${dirs.userHome}:/home/node`,
       `${dirs.workspace}:/workspace`,
       // 平台共享技能目录：只读挂载，普通用户无法写入
       `${this.platform.sharedSkillsHostPath}:/opt/dsh/shared/skills:ro`,
     ]
+    if (this.store.db) {
+      const dir = joinPath(this.config.gatewayDir, 'pg-users')
+      await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
+      const file = joinPath(dir, user.uuid)
+      const connection = await this.store.db.userConnection(user.uuid)
+      const previous = await fsp.readFile(file, 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error
+      })
+      if (previous !== connection) {
+        const temp = file + '.new'
+        await fsp.writeFile(temp, connection, { mode: 0o400 })
+        await fsp.chown(temp, this.config.dshUid, this.config.dshGid)
+        await fsp.rename(temp, file)
+      }
+      binds.push(`${file}:/run/secrets/dsh-postgres:ro`)
+    }
     const template = joinPath(this.config.dataRoot, 'platform', 'profile-base.yml')
     try {
       await fsp.access(template)
@@ -376,6 +443,7 @@ export class Scheduler {
     }
 
     const env = [
+      'HOME=/home/node',
       'DSH_HOME=/var/lib/dsh',
       'DSH_PATCH_ENABLED=0',
       'DSH_STORE_SEED=0',
@@ -389,7 +457,10 @@ export class Scheduler {
       'NODE_OPTIONS=--max-old-space-size=1024',
     ]
     if (this.config.vllmBaseUrl) env.push(`HZ_VIBECODING_BASE_URL=${this.config.vllmBaseUrl}`)
+    if (this.store.db) env.push('DSH_POSTGRES_SESSION=1')
     if (this.config.vllmModels) env.push(`HZ_VIBECODING_MODELS=${this.config.vllmModels}`)
+    if (this.config.vllmContextWindow > 0) env.push(`HZ_VIBECODING_CONTEXT_WINDOW=${this.config.vllmContextWindow}`)
+    if (this.config.vllmMaxTokens > 0) env.push(`HZ_VIBECODING_MAX_TOKENS=${this.config.vllmMaxTokens}`)
     if (this.config.vllmDefaultModel) env.push(`HZ_VIBECODING_DEFAULT_MODEL=${this.config.vllmDefaultModel}`)
 
     return {
@@ -437,7 +508,7 @@ export class Scheduler {
           state.error = null
           continue
         }
-        if ((info.RestartCount ?? 0) > state.restartBase) {
+        if (info.Id !== state.containerId || (info.RestartCount ?? 0) > state.restartBase) {
           state.status = 'stopped'
           state.token = null
           state.cookies = null

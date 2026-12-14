@@ -31,3 +31,9 @@
 
 .joined { box-sizing: border-box; height: 16px; padding: 0 4px; border-radius: 4px; background: var(--dsw-alias-tooltip-key-bg); }
 .joined .key { min-width: 0; height: auto; padding: 0; border: 0; background: transparent; }
+
+:global([data-no-flex-gap]) .keys {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+}

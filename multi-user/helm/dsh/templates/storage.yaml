@@ -1,0 +1,41 @@
+{{- if not .Values.storage.existingClaim }}
+{{- if (include "dsh.localPath" .) }}
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ .Release.Namespace }}-{{ .Release.Name }}-data
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  capacity: {storage: {{ .Values.storage.size }}}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef: {namespace: {{ .Release.Namespace }}, name: {{ include "dsh.claim" . }}}
+  hostPath: {path: {{ (include "dsh.localPath" .) | quote }}, type: {{ ternary "Directory" "DirectoryOrCreate" (not (empty .Values.postgres)) }}}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [{{ required "localPath requires nodeSelector.kubernetes.io/hostname" (index .Values.nodeSelector "kubernetes.io/hostname") | quote }}]
+---
+{{- end }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "dsh.claim" . }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: {{ .Values.storage.size }}}
+  {{- if (include "dsh.localPath" .) }}
+  storageClassName: ""
+  volumeName: {{ .Release.Namespace }}-{{ .Release.Name }}-data
+  {{- else if .Values.storage.storageClassName }}
+  storageClassName: {{ .Values.storage.storageClassName }}
+  {{- end }}
+{{- end }}

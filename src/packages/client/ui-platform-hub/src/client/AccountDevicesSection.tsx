@@ -72,7 +72,7 @@ export function AccountDevicesSection({ useAccountDevices, reload, revoke, t }: 
             <li key={device.id} className={styles.row}>
               <div className={styles.rowMain}>
                 <span className={styles.rowTitle}>
-                  {label(device)}
+                  <span>{label(device)}</span>
                   {device.current && <span className={styles.badge}>{t('devices.current')}</span>}
                 </span>
                 <span className={styles.rowMeta}>

@@ -26,7 +26,7 @@ def replace_base_url(text, base_url):
     return re.sub(pattern, lambda m: f"{m.group(1)}baseURL: {base_url}", text, count=1)
 
 
-def replace_models(text, models):
+def replace_models(text, models, limits=()):
     lines = text.splitlines()
     out = []
     index = 0
@@ -49,6 +49,8 @@ def replace_models(text, models):
             for model in models:
                 out.append(' ' * indent + f'- id: {model}')
                 out.append(' ' * (indent + 2) + f'name: {model}')
+                for key, value in limits:
+                    out.append(' ' * (indent + 2) + f'{key}: {value}')
                 out.append(' ' * (indent + 2) + f'reasoningEfforts: {REASONING_EFFORTS}')
             replaced = True
             continue
@@ -79,7 +81,12 @@ def main():
             print(f'[render-profile] WARN: baseURL 不是 http(s) 地址：{base_url}', file=sys.stderr)
         text = replace_base_url(text, base_url)
     if models:
-        text = replace_models(text, models)
+        limits = []
+        for field, env in [('contextWindow', 'HZ_VIBECODING_CONTEXT_WINDOW'), ('maxTokens', 'HZ_VIBECODING_MAX_TOKENS')]:
+            value = os.environ.get(env, '').strip()
+            if value.isascii() and value.isdigit() and int(value) > 0:
+                limits.append((field, int(value)))
+        text = replace_models(text, models, limits)
     if default_model:
         text = replace_default_model(text, default_model)
 

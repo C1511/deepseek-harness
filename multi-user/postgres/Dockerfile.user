@@ -1,0 +1,8 @@
+FROM dsh-web:chrome75-layout-v7-k8s
+USER root
+COPY postgres/*.mjs /opt/dsh/pg/
+COPY driver/ /opt/dsh/pg/node_modules/postgres/
+COPY docker/preview-fix/repair-preview.cjs /opt/dsh/pg/
+RUN node /opt/dsh/pg/install-provider.mjs && \
+    node /opt/dsh/pg/repair-preview.cjs /opt/platform-src/packages/client/ui-sidebar-documentpreview/lib
+USER 1000:1000

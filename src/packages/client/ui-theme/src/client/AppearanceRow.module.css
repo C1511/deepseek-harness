@@ -66,3 +66,23 @@
     padding: 12px 6px;
   }
 }
+
+:global([data-no-flex-gap]) .group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+:global([data-no-flex-gap]) .cubeRow {
+  margin-right: -8px;
+  margin-bottom: -8px;
+}
+
+:global([data-no-flex-gap]) .cubeRow > * {
+  margin-right: 8px;
+  margin-bottom: 8px;
+}
+
+:global([data-no-flex-gap]) .themeCube > svg {
+  margin-bottom: 4px;
+}

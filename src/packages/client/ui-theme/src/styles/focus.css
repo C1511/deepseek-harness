@@ -19,3 +19,15 @@ html[data-input-modality='pointer'] body :focus-visible:not(:read-write) {
   --dsw-focus-ring-color: transparent;
   outline-color: transparent;
 }
+
+/* Old Chromium gives even pointer-focused buttons the UA blue outline.
+ * The shared input-modality tracker also handles programmatic focus changes. */
+html[data-legacy-focus] body :focus {
+  outline: none;
+}
+
+html[data-legacy-focus][data-input-modality='keyboard'] body :focus:not([data-dsh-automatic-focus]) {
+  --dsw-focus-ring-color: var(--dsw-alias-label-secondary, #62676e);
+  outline: 1px dashed var(--dsw-focus-ring-color);
+  outline-offset: 2px;
+}

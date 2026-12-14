@@ -90,6 +90,8 @@ async function main() {
     // 模型接入：受管区块要据此下发 provider 配置与思考档位。
     HZ_VIBECODING_BASE_URL: 'http://vllm.test/v1',
     HZ_VIBECODING_MODELS: 'test-model-a,test-model-b',
+    HZ_VIBECODING_CONTEXT_WINDOW: '60000',
+    HZ_VIBECODING_MAX_TOKENS: '8192',
   }
 
   const child = spawn(process.execPath, [path.join(portalDir, 'src', 'main.mjs')], {
@@ -403,6 +405,7 @@ async function main() {
     assert(template.includes('>>> platform-resources') && template.includes('<<< platform-resources'), '模板受管区块标记缺失')
     assert(template.includes('id: llm-pi-ai') && template.includes('http://vllm.test/v1'), '模板缺少内网模型 provider')
     assert(template.includes('reasoningEfforts') && template.includes("thinking.enabled"), '模板缺少思考开关档位')
+    assert((template.match(/contextWindow: 60000\n\s+maxTokens: 8192/g) ?? []).length === 2, '每个模型都需要网关的 token 上限')
 
     // 13.1 二进制技能（base64）
     const binary = Buffer.from([0, 1, 2, 255])

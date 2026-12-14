@@ -489,6 +489,23 @@ describe('ModelSelect reasoning effort', () => {
       .map(row => row.textContent)).toEqual(['Max'])
   })
 
+  it('opens above the composer on browsers without CSS anchor positioning', () => {
+    vi.stubGlobal('__dshAnchorPolyfillState', 'polyfill')
+    const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('role') === 'menu'
+        ? new DOMRect(0, 768, 240, 120)
+        : new DOMRect(400, 720, 140, 32)
+    })
+    onTestFinished(() => { measure.mockRestore(); vi.unstubAllGlobals() })
+    render(<ModelSelect renderSlot={renderLabel} locked={false} available directory={createSnapshotStore(state())}
+      load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t} />)
+    fireEvent.click(screen.getByRole('button', { name: /选择模型/ }))
+    const menu = screen.getByRole('menu')
+    expect(menu.style.position).toBe('fixed')
+    expect(menu.style.top).toBe('596px')
+    expect(menu.style.left).toBe('300px')
+  })
+
   it('anchors the body portal with CSS and closes only on truly-outside mousedown', () => {
     const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     onTestFinished(() => { measure.mockRestore() })

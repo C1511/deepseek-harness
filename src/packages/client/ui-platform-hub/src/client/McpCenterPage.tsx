@@ -140,7 +140,7 @@ export function McpCenterPage({ useCatalog, refresh, probe, restart, loadPresent
               <div key={server.name} className={css.listRow}>
                 <div className={css.rowMain}>
                   <span className={css.rowTitle}>
-                    {shown.displayName ?? server.name}
+                    <span>{shown.displayName ?? server.name}</span>
                     {shown.displayName === undefined ? null : <span className={css.rowName}>{server.name}</span>}
                     <span className={clsx(css.status, stateClass(server.state))}>
                       <StateDot state={dotOf(server.state)} />

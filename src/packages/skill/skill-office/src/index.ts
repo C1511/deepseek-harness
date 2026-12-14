@@ -137,11 +137,13 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
       for (const { skillName, read } of reads) {
         if (read.kind === 'failed') continue
         const directory = join(assetRoot, skillName)
+        const path = join(directory, 'SKILL.md')
         candidates.push({
           name: skillName, description: read.description,
           invocation: { modelInvocable: true, userInvocable: true },
           provider: 'dsh-office', source: 'bundled', rank: BUNDLED_SKILL_RANK,
-          resourceBase: { kind: 'directory', path: directory.split(sep).join('/') }, locator: join(directory, 'SKILL.md'),
+          resourceBase: { kind: 'directory', path: directory.split(sep).join('/') },
+          path, locator: path,
         })
       }
       return { candidates, complete: reads.every(({ read }) => read.kind === 'loaded' || read.persistent) }

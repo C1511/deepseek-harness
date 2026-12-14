@@ -7,15 +7,13 @@
  * across those pages.
  */
 
-/** CSRF cookie the portal issues at login. */
-const CSRF_COOKIE = 'dsh_csrf'
-
-/** Read the portal's CSRF token from the cookie jar. */
+/** Read the exact CSRF cookie configured for this portal deployment. */
 export function portalCsrfToken(): string {
+  const cookieName = document.querySelector<HTMLMetaElement>('meta[name="dsh-portal-csrf-cookie"]')?.content || 'dsh_csrf'
   for (const part of document.cookie.split(';')) {
     const index = part.indexOf('=')
     if (index <= 0) continue
-    if (part.slice(0, index).trim() === CSRF_COOKIE) return decodeURIComponent(part.slice(index + 1).trim())
+    if (part.slice(0, index).trim() === cookieName) return decodeURIComponent(part.slice(index + 1).trim())
   }
   return ''
 }

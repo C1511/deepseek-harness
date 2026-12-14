@@ -31,7 +31,7 @@
  * chevron, and each row whose value that selection carries shows one in place
  * of its check mark.
  */
-import { MenuGroup, MenuSurface, observeStickyMenuGroups } from '@deepseek-ai/dsh-client-ui-primitives'
+import { isLegacyAnchorEngine, MenuGroup, MenuSurface, observeStickyMenuGroups, trackFixedPlacement } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
   useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type CSSProperties, type KeyboardEvent, type FocusEvent,
@@ -203,6 +203,10 @@ export function ModelSelect(
   // keyboard navigation remains available.
   const paneFocus = useRef<'drill' | 'model' | 'effort' | null>(null)
   const previousShowSearch = useRef(showSearch)
+  useLayoutEffect(() => {
+    if (!open || !isLegacyAnchorEngine() || menuRef.current === null) return
+    return trackFixedPlacement(menuRef.current, () => triggerRef.current, { side: 'top', align: 'end' })
+  }, [open])
   useEffect(() => {
     const changedSearchMode = previousShowSearch.current !== showSearch
     previousShowSearch.current = showSearch

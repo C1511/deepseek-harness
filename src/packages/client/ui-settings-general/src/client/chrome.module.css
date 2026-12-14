@@ -5,3 +5,7 @@
   overflow: hidden;
   white-space: nowrap;
 }
+
+:global([data-no-flex-gap]) .triggerLabel {
+  margin-inline-start: var(--dsh-sidebar-label-gap);
+}

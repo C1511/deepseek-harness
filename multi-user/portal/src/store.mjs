@@ -89,12 +89,18 @@ export class Store {
     this.secret = await this.#ensureSecret(this.secretFile, 32)
     this.adminToken = (await this.#ensureSecret(this.adminTokenFile, 32)).toString('hex')
 
-    const usersDoc = await readJSON(this.usersFile, { version: USERS_VERSION, users: {} })
+    if (process.env.DSH_POSTGRES_URL) {
+      const { PostgresDocuments } = await import('./postgres.mjs')
+      this.db = new PostgresDocuments(process.env.DSH_POSTGRES_URL)
+      await this.db.open()
+    }
+    const readDocument = this.db ? (file) => this.db.read(file) : readJSON
+    const usersDoc = await readDocument(this.usersFile, { version: USERS_VERSION, users: {} })
     for (const [name, record] of Object.entries(usersDoc.users ?? {})) {
       this.users.set(name, normalizeUser(name, record))
     }
 
-    const sessionsDoc = await readJSON(this.sessionsFile, { version: SESSIONS_VERSION, sessions: {} })
+    const sessionsDoc = await readDocument(this.sessionsFile, { version: SESSIONS_VERSION, sessions: {} })
     const now = Date.now()
     for (const [sid, session] of Object.entries(sessionsDoc.sessions ?? {})) {
       if (Number.isSafeInteger(session?.absoluteExpiresAt) && session.absoluteExpiresAt > now) {
@@ -102,13 +108,13 @@ export class Store {
       }
     }
 
-    const settingsDoc = await readJSON(this.settingsFile, { version: 1, settings: {} })
+    const settingsDoc = await readDocument(this.settingsFile, { version: 1, settings: {} })
     this.settings = settingsDoc.settings ?? {}
 
-    const weknoraDoc = await readJSON(this.weknoraFile, { version: WEKNORA_VERSION, users: {} })
+    const weknoraDoc = await readDocument(this.weknoraFile, { version: WEKNORA_VERSION, users: {} })
     this.weknora = normalizeWeKnoraUsers(weknoraDoc.users)
 
-    const presentationDoc = await readJSON(this.presentationFile, { version: PRESENTATION_VERSION, users: {}, platform: {} })
+    const presentationDoc = await readDocument(this.presentationFile, { version: PRESENTATION_VERSION, users: {}, platform: {} })
     this.presentation = normalizePresentationDocument(presentationDoc)
 
     const repaired = this.#repairSlots()
@@ -179,16 +185,27 @@ export class Store {
     return user
   }
 
-  async deleteUser(name) {
+  async deleteUser(name, archive = true) {
     const user = this.getUser(name)
     if (!user) return null
     this.users.delete(user.name)
-    await this.saveUsers()
+    if (this.db) {
+      this.usersWrite = this.usersWrite.catch(() => {}).then(() => this.db.removeAccount(user.uuid, archive))
+      try { await this.usersWrite } catch (error) { this.users.set(user.name, user); throw error }
+    } else await this.saveUsers()
     if (Object.hasOwn(this.weknora, user.name)) {
       delete this.weknora[user.name]
       await this.#flushWeKnora()
     }
+    if (Object.hasOwn(this.presentation.users, user.name)) {
+      delete this.presentation.users[user.name]
+      await this.#flushPresentation()
+    }
     return user
+  }
+
+  writeDocument(file, doc) {
+    return this.db ? this.db.write(file, doc) : writeJSONAtomic(file, doc)
   }
 
   async saveUsers() {
@@ -198,7 +215,7 @@ export class Store {
       users: Object.fromEntries(this.users),
     }
     // 先吞掉上一次的失败，避免一次磁盘错误永久阻塞后续写入
-    this.usersWrite = this.usersWrite.catch(() => {}).then(() => writeJSONAtomic(this.usersFile, doc))
+    this.usersWrite = this.usersWrite.catch(() => {}).then(() => this.writeDocument(this.usersFile, doc))
     return this.usersWrite
   }
 
@@ -281,7 +298,7 @@ export class Store {
     }
     this.sessionsWrite = this.sessionsWrite
       .catch(() => {})
-      .then(() => writeJSONAtomic(this.sessionsFile, doc))
+      .then(() => this.writeDocument(this.sessionsFile, doc))
       .catch((err) => log.error('写入 sessions.json 失败', { error: err.message }))
     return this.sessionsWrite
   }
@@ -329,7 +346,7 @@ export class Store {
     const doc = { version: WEKNORA_VERSION, updatedAt: new Date().toISOString(), users: this.weknora }
     this.weknoraWrite = this.weknoraWrite
       .catch(() => {})
-      .then(() => writeJSONAtomic(this.weknoraFile, doc))
+      .then(() => this.writeDocument(this.weknoraFile, doc))
     return this.weknoraWrite
   }
 
@@ -392,7 +409,7 @@ export class Store {
     }
     this.presentationWrite = this.presentationWrite
       .catch(() => {})
-      .then(() => writeJSONAtomic(this.presentationFile, doc))
+      .then(() => this.writeDocument(this.presentationFile, doc))
     return this.presentationWrite
   }
 
@@ -410,7 +427,7 @@ export class Store {
     }
     this.settingsWrite = this.settingsWrite
       .catch(() => {})
-      .then(() => writeJSONAtomic(this.settingsFile, doc))
+      .then(() => this.writeDocument(this.settingsFile, doc))
     return this.settingsWrite
   }
 
@@ -420,7 +437,7 @@ export class Store {
     const line = JSON.stringify({ ts: new Date().toISOString(), ...entry })
     this.auditWrite = this.auditWrite
       .catch(() => {})
-      .then(() => fsp.appendFile(this.auditFile, `${line}\n`, { mode: 0o600 }))
+      .then(() => this.db ? this.db.audit(JSON.parse(line)) : fsp.appendFile(this.auditFile, `${line}\n`, { mode: 0o600 }))
       .catch((err) => log.error('写入审计日志失败', { error: err.message }))
     return this.auditWrite
   }

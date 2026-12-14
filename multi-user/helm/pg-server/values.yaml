@@ -1,0 +1,6 @@
+image: postgres:17-alpine
+pullPolicy: IfNotPresent
+secret: dsh-postgresql
+hostname: kxy
+maxConnections: 220
+dataParent: /data/chenqy

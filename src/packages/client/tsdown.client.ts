@@ -312,10 +312,10 @@ function staticLinkedConfig(id: string, entry: string, outputName = basename(ent
     outDir: 'lib',
     format: ['esm'],
     platform: 'browser',
-    // Intranet machines run Chromium 103, so client bundles may use nothing
+    // Intranet machines run Chromium 75, so client bundles may use nothing
     // newer: `es2024` keeps regex `v` flags and other syntax that engine fails
     // to parse, which unregisters the whole plugin at load.
-    target: 'chrome103',
+    target: 'chrome75',
     // Resolve the mode before this intermediate bundle removes conditional branches.
     define: { 'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'production') },
     fixedExtension: false,
@@ -798,7 +798,7 @@ function clientConfig(
     outDir: 'lib',
     format: 'cjs',
     // Same engine floor as the ESM bundle above: the loader parses this artifact too.
-    target: 'chrome103',
+    target: 'chrome75',
     platform: 'browser',
     // Types ship from lib/types (tsc); dts here would wrap the banner/footer into .d.cts and break parsing.
     dts: false,
@@ -885,6 +885,7 @@ function clientConfig(
         const { code, exports: cssExports } = transform({
           filename: fileId,
           code: source,
+          targets: { chrome: 75 << 16 },
           cssModules: { pattern: '[hash]_[local]' },
           minify: true,
           ...stylesheetAssets.options,
@@ -909,7 +910,7 @@ function clientConfig(
         this.addWatchFile(fileId)
         const source = await readFile(fileId)
         const stylesheetAssets = assets.urlRewrite(this, fileId)
-        const { code } = transform({ filename: fileId, code: source, minify: true, ...stylesheetAssets.options })
+        const { code } = transform({ filename: fileId, code: source, targets: { chrome: 75 << 16 }, minify: true, ...stylesheetAssets.options })
         return `export default ${stylesheetSource(code.toString(), stylesheetAssets.references)};`
       },
     }, {
@@ -925,7 +926,7 @@ function clientConfig(
         this.addWatchFile(fileId)
         const source = await readFile(fileId)
         const stylesheetAssets = assets.urlRewrite(this, fileId)
-        const { code } = transform({ filename: fileId, code: source, minify: true, ...stylesheetAssets.options })
+        const { code } = transform({ filename: fileId, code: source, targets: { chrome: 75 << 16 }, minify: true, ...stylesheetAssets.options })
         return styleInjectionModule(id, fileId, stylesheetSource(code.toString(), stylesheetAssets.references))
       },
     }, assets.plugin],

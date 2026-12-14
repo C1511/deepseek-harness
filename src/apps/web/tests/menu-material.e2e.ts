@@ -56,7 +56,7 @@ async function material(menu: Locator) {
   })
 }
 
-it('shares menu transparency and blur across palettes and follows native menu bounds', async () => {
+it('shares opaque menu surfaces across palettes and follows native menu bounds', async () => {
   const scaffold = await launchWebScaffold({})
   onTestFinished(() => scaffold.close())
   await seedSession(scaffold, await readFile(seed, 'utf8'), 'menu-material-session')
@@ -86,15 +86,15 @@ it('shares menu transparency and blur across palettes and follows native menu bo
         try { return getComputedStyle(overlay).backgroundColor } finally { overlay.remove() }
       })
       expect(overlayFill).toBe(platform === 'darwin'
-        ? dark ? 'rgba(48, 49, 54, 0.94)' : 'rgba(248, 249, 250, 0.94)'
-        : dark ? 'rgba(48, 49, 54, 0.64)' : 'rgba(252, 253, 254, 0.7)')
+        ? dark ? 'rgb(48, 49, 54)' : 'rgb(248, 249, 250)'
+        : dark ? 'rgb(48, 49, 54)' : 'rgb(252, 253, 254)')
       await account.click()
       const menu = page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name: 'Settings', exact: true }) })
       await menu.waitFor()
       const appearance = await material(menu)
       expect(appearance).toMatchObject({
-        fill: dark ? 'rgba(48, 49, 54, 0.64)' : 'rgba(252, 253, 254, 0.7)',
-        blur: 'blur(40px) saturate(1.5)',
+        fill: dark ? 'rgb(48, 49, 54)' : 'rgb(252, 253, 254)',
+        blur: 'none',
       })
       expect(appearance.shadow).toContain(`${dark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.04)'} 0px 0px 0px 0.5px`)
       results[`${platform}-${dark ? 'dark' : 'light'}`] = appearance
@@ -178,8 +178,7 @@ it('shares menu transparency and blur across palettes and follows native menu bo
         }
       }, phase)
       const stats = await sharp(await page.screenshot({ clip })).stats()
-      // During a fade the unpainted fraction exposes stripes; a working blur still
-      // removes substantially more contrast than opacity without backdrop sampling.
+      // At mid-fade the menu already masks part of the stripe contrast.
       expect(stats.channels[0]!.stdev, phase).toBeLessThan(90)
     }
     await popup.evaluate((node) => {
@@ -189,8 +188,7 @@ it('shares menu transparency and blur across palettes and follows native menu bo
     const settled = await sharp(await page.screenshot({ clip })).stats()
     expect(settled.channels[0]!.stdev).toBeLessThan(3)
     await popup.evaluate((node) => {
-      node.style.opacity = '0.999'
-      // The negative control measures backdrop isolation independently of the theme's fill alpha.
+      // A transparent surface should expose the original stripes.
       const material = node.querySelector<HTMLElement>(':scope > [aria-hidden="true"]')!
       material.style.backgroundColor = 'transparent'
     })

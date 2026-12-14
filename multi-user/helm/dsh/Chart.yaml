@@ -1,0 +1,6 @@
+apiVersion: v2
+name: dsh
+description: DSH multi-user portal and per-account Kubernetes workloads
+type: application
+version: 0.1.1
+appVersion: "chrome75-layout-v7"

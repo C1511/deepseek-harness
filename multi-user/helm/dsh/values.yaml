@@ -1,0 +1,28 @@
+# Set the HTTPS origin and an existing kubernetes.io/tls Secret before installation.
+publicOrigin: ""
+tlsSecret: ""
+portalImage: dsh-portal:k8s-v5
+userImage: dsh-web:chrome75-layout-v7-k8s
+nginxImage: nginx:alpine
+pullPolicy: IfNotPresent
+nodePort: 31875
+slots: 50
+clusterDomain: cluster.local
+nodeSelector: {}
+userResources:
+  requests: {cpu: 500m, memory: 2Gi}
+  limits: {cpu: "2", memory: 6Gi}
+storage:
+  # A pre-existing claim can also be supplied. Portal and user Pods share the claim on a single node.
+  existingClaim: ""
+  size: 100Gi
+  storageClassName: ""
+  # Single-node/offline installation without a dynamic provisioner.
+  # Requires nodeSelector.kubernetes.io/hostname. Use a dedicated absolute path.
+  localPath: ""
+model:
+  baseUrl: ""
+  models: ""
+  defaultModel: ""
+  contextWindow: 0
+  maxTokens: 0

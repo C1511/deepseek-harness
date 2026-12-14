@@ -7,9 +7,12 @@
   "engines": {
     "node": ">=22"
   },
+  "optionalDependencies": {
+    "postgres": "3.4.7"
+  },
   "scripts": {
     "start": "node src/main.mjs",
-    "test": "node test/smoke.mjs",
+    "test": "node --test test/persistence.mjs && node test/smoke.mjs",
     "test:50": "node test/load-50.mjs"
   }
 }

@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-portal
+  labels:
+    {{- include "dsh.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      {{- include "dsh.labels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "dsh.labels" . | nindent 8 }}
+      annotations:
+        checksum/nginx: {{ include (print $.Template.BasePath "/nginx.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}-portal
+      enableServiceLinks: false
+      nodeSelector: {{ .Values.nodeSelector | toJson }}
+      containers:
+        - name: portal
+          image: {{ .Values.portalImage | quote }}
+          imagePullPolicy: {{ .Values.pullPolicy }}
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: "2", memory: 1Gi}
+          env:
+            {{- with .Values.postgres }}
+            - name: DSH_POSTGRES_URL
+              valueFrom: {secretKeyRef: {name: {{ .portalSecret }}, key: url}}
+            - {name: DSH_COOKIE_PREFIX, value: {{ coalesce .cookiePrefix (get (.cookiePrefixes | default dict) $.Release.Namespace) (replace "-" "_" $.Release.Namespace) | quote }}}
+            - {name: DSH_WORKSPACE_ROOT, value: /dsh-workspaces}
+            - {name: DSH_WORKSPACE_HOST_PATH, value: {{ printf "%s/workspaces" (include "dsh.siteRoot" $) | quote }}}
+            - {name: DSH_BACKUP_DIR, value: /local_data/dsh/archives}
+            {{- end }}
+            - {name: DSH_INSTANCE_DRIVER, value: kubernetes}
+            - {name: DSH_RELEASE, value: {{ .Release.Name | quote }}}
+            - {name: DSH_CLAIM, value: {{ include "dsh.claim" . | quote }}}
+            - {name: DSH_IMAGE, value: {{ .Values.userImage | quote }}}
+            - {name: DSH_PULL_POLICY, value: {{ .Values.pullPolicy | quote }}}
+            - {name: DSH_NODE_SELECTOR, value: {{ .Values.nodeSelector | toJson | quote }}}
+            - {name: DSH_USER_RESOURCES, value: {{ .Values.userResources | toJson | quote }}}
+            - {name: DSH_CLUSTER_DOMAIN, value: {{ .Values.clusterDomain | quote }}}
+            - {name: DSH_SLOT_MAX, value: {{ .Values.slots | quote }}}
+            - {name: PUBLIC_ORIGIN, value: {{ required "set publicOrigin to the external HTTPS URL" .Values.publicOrigin | quote }}}
+            - {name: STARTUP_TIMEOUT_MS, value: "300000"}
+            - {name: HZ_VIBECODING_BASE_URL, value: {{ .Values.model.baseUrl | quote }}}
+            - {name: HZ_VIBECODING_MODELS, value: {{ .Values.model.models | quote }}}
+            - {name: HZ_VIBECODING_DEFAULT_MODEL, value: {{ .Values.model.defaultModel | quote }}}
+            - {name: HZ_VIBECODING_CONTEXT_WINDOW, value: {{ .Values.model.contextWindow | quote }}}
+            - {name: HZ_VIBECODING_MAX_TOKENS, value: {{ .Values.model.maxTokens | quote }}}
+          volumeMounts:
+            - {name: data, mountPath: /local_data/dsh}
+            {{- with .Values.postgres }}
+            - {name: workspaces, mountPath: /dsh-workspaces}
+            {{- end }}
+          readinessProbe:
+            exec: {command: [node, -e, "fetch('http://127.0.0.1:3100/_dsh/health').then(r=>process.exit(r.ok?0:1))"]}
+            periodSeconds: 10
+        - name: nginx
+          image: {{ .Values.nginxImage | quote }}
+          imagePullPolicy: {{ .Values.pullPolicy }}
+          ports: [{name: https, containerPort: 8443}]
+          readinessProbe: {tcpSocket: {port: https}, periodSeconds: 5}
+          resources:
+            requests: {cpu: 100m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/nginx/conf.d, readOnly: true}
+            - {name: tls, mountPath: /tls, readOnly: true}
+      volumes:
+        {{- with .Values.postgres }}
+        - name: workspaces
+          hostPath: {path: {{ printf "%s/workspaces" (include "dsh.siteRoot" $) | quote }}, type: Directory}
+        {{- end }}
+        - name: data
+          persistentVolumeClaim: {claimName: {{ include "dsh.claim" . }}}
+        - name: config
+          configMap: {name: {{ .Release.Name }}-nginx}
+        - name: tls
+          secret: {secretName: {{ required "set tlsSecret to an existing TLS Secret" .Values.tlsSecret }}}

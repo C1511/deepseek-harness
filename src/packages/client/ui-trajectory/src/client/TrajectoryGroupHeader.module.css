@@ -6,7 +6,6 @@
   box-sizing: border-box;
   height: 36px;
   padding: 0 20px;
-  gap: 24px;
   min-width: 0;
 }
 
@@ -17,6 +16,7 @@
 }
 
 .description {
+  margin-left: 24px;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;

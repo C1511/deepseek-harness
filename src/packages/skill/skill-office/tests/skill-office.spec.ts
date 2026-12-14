@@ -126,6 +126,7 @@ description: ${description}
       const catalog = await ctx.skills.list()
       expect(catalog.map(skill => skill.name)).toEqual(names)
       for (const skill of catalog) {
+        expect(skill.path).toBe(join(assets, skill.name, 'SKILL.md'))
         expect(skill.description.length).toBeLessThanOrEqual(500)
         expect(skill).toMatchObject({ source: 'bundled', provider: 'dsh-office', invocation: { modelInvocable: true, userInvocable: true } })
         const loaded = await ctx.skills.get(skill.name)

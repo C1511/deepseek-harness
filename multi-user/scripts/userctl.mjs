@@ -57,6 +57,7 @@ function fail(message) {
 }
 
 function remindRoutes() {
+  if (process.env.DSH_INSTANCE_DRIVER === 'kubernetes') return
   if (!process.stderr.isTTY) return
   console.error('提示：账号变更后请在宿主机执行 bash multi-user/scripts/apply-routes.sh，更新 nginx 路由。')
 }

@@ -144,15 +144,7 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
       setUploading(false)
     }
   }
-  const [preview, setPreview] = useState<{ name: string; path: string; text: string; truncated: boolean } | undefined>(undefined)
-  const [previewing, setPreviewing] = useState('')
-  const openPreview = (name: string): void => {
-    setPreviewing(name)
-    void loadSkillText(name).then((value) => {
-      setPreviewing('')
-      setPreview(value === undefined ? undefined : { name, ...value })
-    })
-  }
+  const [previewName, setPreviewName] = useState<string>()
   const owners = useMemo(() => {
     const byName = new Map<string, SessionId>()
     for (const skill of catalog.skills) {
@@ -204,7 +196,7 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
         <select
           className={css.select}
           value={selectedScope}
-          onChange={(event) => { setScope(event.target.value === 'all' ? 'all' : event.target.value as SessionId) }}
+          onChange={(event) => { setPreviewName(undefined); setScope(event.target.value === 'all' ? 'all' : event.target.value as SessionId) }}
         >
           <option value="all">{t('skills.all')}</option>
           {listed.map(option => (
@@ -219,28 +211,18 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
           {selectedScope === 'all' ? t('skills.empty') : t('skills.sessionEmpty')}
         </p>
       )}
-      {preview !== undefined && (
-        <section style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 12, marginBottom: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span className={css.rowTitle}>{preview.name}</span>
-            <Button size="sm" variant="outline" onClick={() => { setPreview(undefined) }}>{t('skills.cancel')}</Button>
-          </div>
-          <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 420, overflow: 'auto', fontSize: 12, margin: '8px 0 0' }}>
-            {preview.text}
-          </pre>
-          {preview.truncated && <span className={css.rowMeta}>{t('skills.previewTruncated')}</span>}
-        </section>
-      )}
       {saveMessage !== '' && <p className={css.error}>{saveMessage}</p>}
       {visible.length > 0 && (
         <div className={css.list}>
           {visible.map(skill => {
             const shown = display(skill.name)
+            const expanded = previewName === skill.name
+            const previewId = `skill-preview-${skill.name}`
             return (
-              <div key={skill.name} className={css.listRow}>
+              <div key={skill.name} className={`${css.listRow} ${css.skillRow}`}>
                 <div className={css.rowMain}>
                   <span className={css.rowTitle}>
-                    {shown.displayName ?? skill.name}
+                    <span>{shown.displayName ?? skill.name}</span>
                     {shown.displayName !== undefined && <span className={css.badge}>{skill.name}</span>}
                     {isPersonal(skill) && <span className={css.badge}>{t('skills.own')}</span>}
                     {skill.provider !== undefined && <span className={css.badge}>{skill.provider}</span>}
@@ -253,21 +235,21 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
                     <span className={css.rowMeta}>{t('skills.whenToUseLine', { text: skill.whenToUse })}</span>
                   )}
                   {editing === skill.name && (
-                    <div style={{ display: 'grid', gap: 6, marginTop: 8, width: '100%' }}>
-                      <label className={css.rowMeta}>
+                    <div className={css.displayEditor}>
+                      <label className={css.displayField}>
                         {t('skills.displayName')}
                         <input className={css.select} value={draftName} maxLength={60}
                           placeholder={t('skills.displayNamePlaceholder')}
                           onChange={(event) => { setDraftName(event.target.value) }} />
                       </label>
-                      <label className={css.rowMeta}>
+                      <label className={css.displayField}>
                         {t('skills.descriptionLabel')}
                         <input className={css.select} value={draftDescription} maxLength={300}
                           placeholder={t('skills.descriptionPlaceholder')}
                           onChange={(event) => { setDraftDescription(event.target.value) }} />
                       </label>
-                      <span className={css.rowMeta}>{t('skills.displayHint')}</span>
-                      <div style={{ display: 'flex', gap: 8 }}>
+                      <span className={css.displayHint}>{t('skills.displayHint')}</span>
+                      <div className={css.buttonGroup}>
                         <Button variant="primary" disabled={saving} onClick={() => { void submitDisplay(skill.name) }}>
                           {saving ? t('skills.savingDisplay') : t('skills.saveDisplay')}
                         </Button>
@@ -276,12 +258,14 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
                     </div>
                   )}
                 </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <Button variant="outline" disabled={previewing === skill.name} onClick={() => { openPreview(skill.name) }}>
-                    {previewing === skill.name ? t('skills.previewing') : t('skills.preview')}
+                <div className={css.buttonGroup}>
+                  <Button variant="outline" aria-expanded={expanded} aria-controls={expanded ? previewId : undefined}
+                    onClick={() => { setPreviewName(expanded ? undefined : skill.name) }}>
+                    {expanded ? t('skills.closePreview') : t('skills.preview')}
                   </Button>
                   <Button variant="outline" onClick={() => { beginEdit(skill.name) }}>{t('skills.editDisplay')}</Button>
                 </div>
+                {expanded && <SkillPreview id={previewId} name={skill.name} loadSkillText={loadSkillText} t={t} />}
               </div>
             )
           })}
@@ -289,4 +273,30 @@ export function SkillsCenterPage({ useSessions, loadSkills, loadPresentation, sa
       )}
     </HubPage>
   )
+}
+
+/** Read the instructions while their catalog row is expanded. */
+function SkillPreview({ id, name, loadSkillText, t }: Pick<SkillsCenterPageProps, 'loadSkillText' | 't'> & { id: string; name: string }) {
+  const [result, setResult] = useState<{ text: string; truncated: boolean } | 'loading' | 'error'>('loading')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let active = true
+    void loadSkillText(name).then(value => {
+      if (active) setResult(value ?? 'error')
+    }, () => {
+      if (active) setResult('error')
+    })
+    return () => { active = false }
+  }, [name, loadSkillText, attempt])
+  return <section id={id} aria-label={name} className={css.preview} aria-live="polite">
+    {result === 'loading' ? t('skills.previewing') : result === 'error' ? <>
+      <span>{t('skills.previewFailed')}</span>
+      <Button size="sm" variant="outline" onClick={() => { setResult('loading'); setAttempt(value => value + 1) }}>
+        {t('skills.retryPreview')}
+      </Button>
+    </> : <>
+      <pre tabIndex={0}>{result.text}</pre>
+      {result.truncated && <span className={css.rowMeta}>{t('skills.previewTruncated')}</span>}
+    </>}
+  </section>
 }

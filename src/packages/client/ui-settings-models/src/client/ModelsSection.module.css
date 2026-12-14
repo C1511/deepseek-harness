@@ -1001,3 +1001,42 @@ select.input {
   line-height: 20px;
   text-align: center;
 }
+
+:global([data-no-flex-gap]) .section,
+:global([data-no-flex-gap]) .rows,
+:global([data-no-flex-gap]) .rowCard,
+:global([data-no-flex-gap]) .editor,
+:global([data-no-flex-gap]) .field,
+:global([data-no-flex-gap]) .addBlock,
+:global([data-no-flex-gap]) .addPanel:not([hidden]),
+:global([data-no-flex-gap]) .addCard,
+:global([data-no-flex-gap]) .setupCard,
+:global([data-no-flex-gap]) .customizedBody,
+:global([data-no-flex-gap]) .modelCatalog,
+:global([data-no-flex-gap]) .modelCatalogHeading,
+:global([data-no-flex-gap]) .modelList,
+:global([data-no-flex-gap]) .retryBody,
+:global([data-no-flex-gap]) .modelField {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+:global([data-no-flex-gap]) .editorActions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+}
+
+:global([data-no-flex-gap]) .rowIdentity > * + *,
+:global([data-no-flex-gap]) .accountStatus > * + * {
+  margin-inline-start: 6px;
+}
+
+:global([data-no-flex-gap]) .rowActions > * + * {
+  margin-inline-start: 4px;
+}
+
+:global([data-no-flex-gap]) .editorHeader > * + * {
+  margin-inline-start: 8px;
+}

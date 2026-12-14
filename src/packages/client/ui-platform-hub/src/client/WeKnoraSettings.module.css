@@ -75,3 +75,22 @@
   color: var(--dsw-alias-state-error-primary);
   font-size: 13px;
 }
+
+:global([data-no-flex-gap]) .section,
+:global([data-no-flex-gap]) .form,
+:global([data-no-flex-gap]) .field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:global([data-no-flex-gap]) .checkbox > input {
+  margin-inline-end: 8px;
+}
+
+:global([data-no-flex-gap]) .actions {
+  margin: 0 -12px -12px 0;
+}
+
+:global([data-no-flex-gap]) .actions > * {
+  margin: 0 12px 12px 0;
+}

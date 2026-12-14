@@ -2,9 +2,15 @@
 /dist/
 /release/
 /.screenshots/
+/.dsh-build/
+/*.bundle
+/*.bundle.sha256
+*.tar.*
+*.zip
 
 # 依赖与构建残留
 **/node_modules/
+__pycache__/
 src/packages/experimental/cua-macos/native/.build/
 src/.pytest_cache/
 src/.ruff_cache/
@@ -13,3 +19,7 @@ src/apps/desktop/.desktop-build/
 
 # 部署机本地配置；仓库只保留 multi-user/deploy/deploy.sh.template
 multi-user/deploy/deploy.sh
+values-import.yml
+
+# 本地 IDE 设置
+/.idea/

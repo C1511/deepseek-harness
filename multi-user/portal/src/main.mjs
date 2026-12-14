@@ -262,9 +262,14 @@ export async function createPortal() {
   log.info('平台 profile 模板已就绪', { file: joinPath(platformDir, 'profile-base.yml') })
 
   const scheduler = new Scheduler({ config, store, driver: createDriver(config), platform })
-  await scheduler.init()
+  // A changed Helm image becomes the new default; retain manual upgrades between releases.
+  if (config.driver === 'kubernetes' && store.getSetting('helmImage') !== config.dshImage) {
+    await store.setSetting('dshImage', config.dshImage)
+    await store.setSetting('helmImage', config.dshImage)
+  }
   const savedImage = store.getSetting('dshImage')
   if (savedImage) scheduler.setImage(savedImage)
+  await scheduler.init()
 
   const accountLimiter = new auth.RateLimiter({ windowMs: config.loginWindowMs, max: config.loginMaxFails })
   const ipLimiter = new auth.RateLimiter({ windowMs: config.loginWindowMs, max: config.ipMaxFails })
@@ -460,6 +465,10 @@ export async function createPortal() {
         ua: userAgent(req),
       })
       return send(res, 403, '')
+    }
+    if (config.driver === 'kubernetes' && Number.isInteger(session.user.slot)) {
+      const { host, port } = scheduler.endpoint(session.user)
+      return send(res, 204, '', { 'X-Dsh-Upstream': host + ':' + port })
     }
     return send(res, 204, '')
   }
@@ -753,14 +762,15 @@ export async function createPortal() {
       if (!decoded.some((entry) => entry.rel === 'SKILL.md')) {
         return sendJson(res, 400, { error: 'invalid', message: '技能目录必须包含根级 SKILL.md。' })
       }
-      const target = joinPath(config.usersDir, session.user.uuid, 'workspace', '.dsh', 'skills', name)
-      const exists = await fsp.access(target).then(() => true).catch(() => false)
-      if (exists) return sendJson(res, 409, { error: 'exists', message: '同名技能已存在，请改名或先在会话里删除。' })
-      for (const entry of decoded) {
-        const parts = entry.rel.split('/')
-        const file = joinPath(target, ...parts)
-        await fsp.mkdir(joinPath(target, ...parts.slice(0, -1)), { recursive: true })
-        await fsp.writeFile(file, entry.buffer)
+      try {
+        const workspace = await scheduler.prepareWorkspace(session.user)
+        await platform.uploadSkill(workspace, name, decoded)
+      } catch (err) {
+        if (['EEXIST', 'ENOTEMPTY'].includes(err.code)) {
+          return sendJson(res, 409, { error: 'exists', message: '同名技能已存在，请改名或先在会话里删除。' })
+        }
+        if (err.status === 400) return sendJson(res, 400, { error: 'invalid', message: err.message })
+        throw err
       }
       store.audit({ action: 'skill-upload', result: 'ok', user: session.user.name, detail: name, ip: clientIp(req), ua: userAgent(req) })
       return sendJson(res, 200, { ok: true, name })
@@ -1017,7 +1027,7 @@ export async function createPortal() {
     if (path === '/_admin/audit' && req.method === 'GET') {
       const requested = Number.parseInt(url.searchParams.get('limit') ?? '100', 10)
       const limit = Math.min(Math.max(Number.isFinite(requested) ? requested : 100, 1), 1000)
-      return sendJson(res, 200, { entries: await readAuditTail(store.auditFile, limit) })
+      return sendJson(res, 200, { entries: store.db ? await store.db.auditTail(limit) : await readAuditTail(store.auditFile, limit) })
     }
 
     if (path === '/_admin/users' && req.method === 'GET') {
@@ -1166,6 +1176,7 @@ export async function createPortal() {
       }
       const archive = body.archive !== false
       const source = joinPath(config.usersDir, user.uuid)
+      const workspace = config.workspaceRoot && joinPath(config.workspaceRoot, user.uuid)
       let archivePath = null
 
       try {
@@ -1183,6 +1194,11 @@ export async function createPortal() {
             archivePath = joinPath(config.backupDir, 'deleted', `${user.name}-${stamp}`)
             await fsp.mkdir(archivePath, { recursive: true, mode: 0o700 })
             await fsp.cp(source, joinPath(archivePath, 'data'), { recursive: true, preserveTimestamps: true })
+            if (workspace) {
+              const target = joinPath(config.workspaceRoot, '.archive', user.uuid + '-' + stamp)
+              await fsp.mkdir(joinPath(config.workspaceRoot, '.archive'), { recursive: true, mode: 0o700 })
+              await fsp.cp(workspace, target, { recursive: true, preserveTimestamps: true })
+            }
           }
         }
       } catch (err) {
@@ -1190,10 +1206,13 @@ export async function createPortal() {
       }
 
       store.revokeUserSessions(user.name)
-      await store.deleteUser(user.name)
+      await store.deleteUser(user.name, archive)
       await fsp.rm(source, { recursive: true, force: true })
+      if (workspace) await fsp.rm(workspace, { recursive: true, force: true })
+      if (store.db) await fsp.rm(joinPath(config.gatewayDir, 'pg-users', user.uuid), { force: true })
       store.audit({
         action: 'user-delete',
+        ownerId: user.uuid,
         result: 'ok',
         actor: operator,
         user: user.name,
@@ -1250,6 +1269,7 @@ export async function createPortal() {
     clearInterval(sweeper)
     await scheduler.shutdown()
     await store.flush()
+    await store.db?.close()
   }
 
   return { store, scheduler, handleRequest, handleAdminRequest, start, close }

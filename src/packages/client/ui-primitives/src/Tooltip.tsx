@@ -127,7 +127,7 @@ export function Tooltip({ label, shortcutKeys, side = 'right', align = 'center',
       fit()
     }
     const observer = new ResizeObserver((entries) => {
-      size = entries[0]?.borderBoxSize[0]
+      size = entries[0]?.borderBoxSize?.[0] ?? { inlineSize: el.offsetWidth, blockSize: el.offsetHeight }
       fit()
     })
     observer.observe(el, { box: 'border-box' })

@@ -138,7 +138,7 @@ function TurnNavigatorRail(
       if (element === null || Observer === undefined) return
       const observer = new Observer(([entry]) => {
         if (entry === undefined) return
-        const box = entry.borderBoxSize[0]
+        const box = entry.borderBoxSize?.[0]
         const rect = {
           width: Math.round(box?.inlineSize ?? entry.contentRect.width),
           height: Math.round(box?.blockSize ?? entry.contentRect.height),

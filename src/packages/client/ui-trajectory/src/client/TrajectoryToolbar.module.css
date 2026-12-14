@@ -208,6 +208,28 @@
   flex: none;
 }
 
+/* Keep the search field's auto margin, even when controls wrap. */
+:global([data-no-flex-gap]) .inner {
+  padding-top: 0;
+}
+:global([data-no-flex-gap]) .actions {
+  margin: 2px 8px 0 -2px;
+}
+:global([data-no-flex-gap]) .actions > button {
+  margin: 2px 0 0 2px;
+}
+:global([data-no-flex-gap]) .search {
+  margin-top: 4px;
+}
+:global([data-no-flex-gap]) .toggleIcon,
+:global([data-no-flex-gap]) .actionIcon,
+:global([data-no-flex-gap]) .searchIcon {
+  margin-right: 4px;
+}
+:global([data-no-flex-gap]) .controlTrack {
+  margin-left: 4px;
+}
+
 .searchInput {
   min-width: 0;
   width: 100%;

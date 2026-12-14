@@ -262,7 +262,7 @@ export class LoggerService {
     return new Logger({
       name,
       level: config.level,
-      meta: { fiber: new WeakRef(fiber) },
+      meta: typeof WeakRef === 'function' ? { fiber: new WeakRef(fiber) } : {},
     }, this)
   }
 

@@ -121,6 +121,13 @@
   outline: none;
 }
 
+@supports not (height: min(1px, 2px)) {
+  .panel {
+    height: 800px;
+    max-height: calc(100vh - 48px);
+  }
+}
+
 /* Nav rail (figma .Setting-nav 501:29958): the 188px track's cells, pad
    (12,0), no own fill — the panel white shows through. */
 .nav {
@@ -272,6 +279,7 @@
     width: 100%;
     max-width: none;
     height: 100%;
+    max-height: none;
     border-radius: 0;
   }
 
@@ -373,5 +381,29 @@
 
   .options {
     padding: 0 16px 16px;
+  }
+}
+
+:global([data-no-flex-gap]) .triggerRow > * + *,
+:global([data-no-flex-gap]) .actions > * + *,
+:global([data-no-flex-gap]) .navCell > * + * {
+  margin-inline-start: 8px;
+}
+
+:global([data-no-flex-gap]) .navList > * + * {
+  margin-top: 4px;
+}
+
+@media (max-width: 767px) {
+  :global(html[data-no-flex-gap]:not([data-windows-titlebar]):not([data-platform='darwin'])) .navList > * + * {
+    margin-top: 0;
+    margin-inline-start: 4px;
+  }
+}
+
+@media (max-width: 600px) {
+  :global([data-no-flex-gap]) .navList > * + * {
+    margin-top: 0;
+    margin-inline-start: 4px;
   }
 }

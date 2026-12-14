@@ -53,6 +53,7 @@
   position: fixed;
   z-index: 1100;
   box-sizing: border-box;
+  width: 264px;
   width: min(264px, calc(100vw - 24px));
   padding: 12px;
   border: 0;
@@ -66,6 +67,7 @@
   color: var(--dsw-alias-label-secondary);
   cursor: default;
   max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
   max-height: calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px)));
   overflow-x: hidden;
   overflow-y: auto;
@@ -110,6 +112,17 @@
    drop out of the flex row rather than spend a gap. */
 .headline:empty {
   display: none;
+}
+
+:global([data-no-flex-gap]) .trigger > svg,
+:global([data-no-flex-gap]) .headline:not(:empty) {
+  margin-right: 6px;
+}
+:global([data-no-flex-gap]) .percent + .headline:not(:empty) {
+  margin-left: 6px;
+}
+:global([data-no-flex-gap]) .segment + .segment {
+  margin-left: 1px;
 }
 
 .bar {

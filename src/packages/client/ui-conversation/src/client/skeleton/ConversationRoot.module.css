@@ -251,6 +251,29 @@
   min-height: 25px;
 }
 
+/* Each wrapped line starts flush with the header. Keep the measured width of
+   .tabs and the negative margins that enlarge each tab's click target. */
+:global([data-no-flex-gap]) .tabs {
+  margin-top: -6px; /* 10px above the first row, 16px between rows */
+}
+
+:global([data-no-flex-gap]) .viewTabs {
+  margin: -16px 0 0 -32px;
+}
+
+:global([data-no-flex-gap]) .viewTabs:not(:last-child) {
+  margin-right: 20px;
+}
+
+:global([data-no-flex-gap]) .viewTabs > .tab {
+  margin-top: 22px; /* -10px hit area + 32px row gutter */
+  margin-left: calc(32px - var(--dsh-tab-hit-inline));
+}
+
+:global([data-no-flex-gap]) .viewsMoreAnchor {
+  margin-top: 16px;
+}
+
 /* The 16px text line retains 9px below it. The press target extends 10px
    above the text into the strip's top margin and 10px to each side, matching
    the inline padding of the Sidebar tab chips (ui-dockkit `.tab`); negative
@@ -482,6 +505,14 @@
   --dsh-composer-dock-inset: 8px;
 }
 
+@supports not (width: clamp(1px, 2px, 3px)) {
+  .body { --dsh-chat-content-width: var(--dsh-chat-user-width, 680px); }
+  .embeddedBody {
+    --dsh-chat-content-width: calc(100% - 32px);
+    --dsh-composer-card-max-width: calc(100% - 16px);
+  }
+}
+
 .scrollBody {
   display: flex;
   flex: 1;
@@ -588,6 +619,28 @@
   left: 0;
 }
 
+/* Chromium 75 drops selectors containing :has(), including a whole selector
+   list if one entry contains it. The view marks its own conversation on mount. */
+[data-legacy-composer-overlay] .scrollBody {
+  position: relative;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+[data-legacy-composer-overlay] .scrollBody > :global([data-slot='conversation.session']) > .viewArea {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+[data-legacy-composer-overlay] .scrollBody > .composerSeat {
+  position: absolute;
+  right: var(--dsh-scrollbar-width);
+  bottom: 0;
+  left: 0;
+}
+[data-legacy-composer-overlay] .widthHandle {
+  display: none;
+}
+
 /* Hero phase: the composer stack (hero chrome + workspace row + card) is
    flex-centered in the column; composer phase docks it at the bottom. Flex,
    NOT absolute+transform: a transform would make this box the containing
@@ -601,7 +654,8 @@
   padding-bottom: 32px;
   /* Card cap + both clearances: the hero input card lands at exactly the same
      width as the docked composer at every viewport. */
-  width: min(calc(var(--dsh-composer-card-max-width) + 2 * var(--dsh-composer-side-clearance)), 100%);
+  width: 100%;
+  max-width: calc(var(--dsh-composer-card-max-width) + 2 * var(--dsh-composer-side-clearance));
   z-index: 1;
 }
 
@@ -644,4 +698,29 @@
 .root[data-phase='settling'] .composerSeat,
 .embeddedBody[data-content-phase='settling'] .composerSeat {
   visibility: hidden;
+}
+
+:global([data-no-flex-gap]) .composerStack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+:global([data-no-flex-gap]) .titleCluster > * + *,
+:global([data-no-flex-gap]) .headerActions > * + * {
+  margin-inline-start: 10px;
+}
+
+:global([data-no-flex-gap]) .heroOptions > * + * {
+  margin-inline-start: 2px;
+}
+
+:global([data-no-flex-gap]) .headerLeading > * + *,
+:global([data-no-flex-gap]) .headerUtilities > * + * {
+  margin-inline-start: 8px;
+}
+
+:global([data-no-flex-gap]) .crumbs > * + *,
+:global([data-no-flex-gap]) .crumbSeg > * + * {
+  margin-inline-start: 4px;
 }

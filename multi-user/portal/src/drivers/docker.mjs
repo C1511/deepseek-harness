@@ -77,7 +77,11 @@ export class DockerDriver {
   }
 
   async create({ name, spec }) {
-    const res = await this.#request('POST', `/containers/create?name=${encodeURIComponent(name)}`, { body: spec })
+    // 大镜像首次创建容器时可能超过普通 Docker 查询的 30 秒超时。
+    const res = await this.#request('POST', `/containers/create?name=${encodeURIComponent(name)}`, {
+      body: spec,
+      timeoutMs: 120_000,
+    })
     if (res.status !== 201) {
       const text = typeof res.body === 'string' ? res.body : JSON.stringify(res.body)
       throw new Error(`创建容器失败：${res.status} ${text}`)

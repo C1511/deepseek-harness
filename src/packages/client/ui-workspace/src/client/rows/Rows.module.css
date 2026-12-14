@@ -489,3 +489,19 @@
     transition: none;
   }
 }
+
+:global([data-no-flex-gap]) .projectRow > .projectText,
+:global([data-no-flex-gap]) .projectRow > .rowActions {
+  margin-inline-start: var(--dsh-sidebar-label-gap);
+}
+
+:global([data-no-flex-gap]) .projectText,
+:global([data-no-flex-gap]) .hoverContent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+:global([data-no-flex-gap]) .searchResultMeta > * + * {
+  margin-inline-start: 6px;
+}

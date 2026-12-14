@@ -45,14 +45,15 @@ export const config = {
   dataRoot,
   gatewayDir: resolve(str('DSH_GATEWAY_DIR', `${dataRoot}/gateway`)),
   usersDir: resolve(str('DSH_USERS_DIR', `${dataRoot}/users`)),
+  workspaceRoot: str('DSH_WORKSPACE_ROOT', ''),
   secretsDir: resolve(str('DSH_SECRETS_DIR', `${dataRoot}/secrets`)),
   backupDir: str('DSH_BACKUP_DIR', '/baoyu_ss_data/dsh-backups'),
   vllmKeyFile: str('DSH_VLLM_KEY_FILE', `${dataRoot}/secrets/vllm.key`),
 
   // Cookie 名称
-  sessionCookie: 'dsh_portal_session',
-  csrfCookie: 'dsh_csrf',
-  captchaCookie: 'dsh_captcha',
+  sessionCookie: str('DSH_COOKIE_PREFIX', 'dsh') + '_portal_session',
+  csrfCookie: str('DSH_COOKIE_PREFIX', 'dsh') + '_csrf',
+  captchaCookie: str('DSH_COOKIE_PREFIX', 'dsh') + '_captcha',
 
   // 会话与验证码
   sessionIdleMs: int('SESSION_IDLE_MINUTES', 120) * 60_000,
@@ -82,6 +83,8 @@ export const config = {
   // 内网模型接入：由门户透传给每个 DSH 容器，容器首次启动时渲染进 profile
   vllmBaseUrl: str('HZ_VIBECODING_BASE_URL', ''),
   vllmModels: str('HZ_VIBECODING_MODELS', ''),
+  vllmContextWindow: int('HZ_VIBECODING_CONTEXT_WINDOW', 0),
+  vllmMaxTokens: int('HZ_VIBECODING_MAX_TOKENS', 0),
   vllmDefaultModel: str('HZ_VIBECODING_DEFAULT_MODEL', ''),
 
   // 警用知识库（WeKnora）：地址与凭据由每个账号在 DSH 设置页自己填写，门户按账号保存，

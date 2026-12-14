@@ -73,3 +73,17 @@
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+
+:global([data-no-flex-gap]) .rowText {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+:global([data-no-flex-gap]) .selector > svg {
+  margin-inline-start: 12px;
+}
+
+:global([data-no-flex-gap]) .row > * + * {
+  margin-inline-start: 8px;
+}

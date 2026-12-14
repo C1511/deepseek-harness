@@ -22,7 +22,12 @@
 .content {
   max-width: 960px;
   margin: 0 auto;
+  padding: 0 4vw 48px;
   padding: 0 clamp(24px, 4vw, 48px) 48px;
+}
+
+@media (min-width: 1200px) {
+  .content { padding-right: 48px; padding-left: 48px; }
 }
 
 @media (max-width: 767px) {
@@ -140,6 +145,87 @@
 
 .listRow:first-child {
   border-top: 0;
+}
+
+.skillRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 16px;
+}
+
+.buttonGroup {
+  display: inline-grid;
+  grid-auto-flow: column;
+  justify-content: start;
+  gap: 8px;
+}
+
+.displayEditor {
+  --label-width: 7em;
+  display: grid;
+  width: 100%;
+  max-width: 500px;
+  margin-top: 8px;
+  gap: 8px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+}
+
+.displayField {
+  display: grid;
+  grid-template-columns: var(--label-width) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.displayField input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+
+.displayHint,
+.displayEditor > .buttonGroup {
+  margin-left: calc(var(--label-width) + 8px);
+}
+
+.preview {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 12px;
+  background: var(--dsw-alias-bg-module-platform);
+  border-radius: var(--dsw-radius-md);
+  font-size: 13px;
+}
+
+.preview button {
+  margin-left: 8px;
+}
+
+.preview pre {
+  max-height: 420px;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font-size: 12px;
+}
+
+@media (max-width: 767px) {
+  .skillRow,
+  .displayField {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .displayField {
+    gap: 2px;
+  }
+
+  .displayHint,
+  .displayEditor > .buttonGroup {
+    margin-left: 0;
+  }
 }
 
 .rowMain {
@@ -319,3 +405,86 @@
   align-items: flex-start;
 }
 
+
+:global([data-no-flex-gap]) .rowMain,
+:global([data-no-flex-gap]) .stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+:global([data-no-flex-gap]) .stack {
+  justify-items: start;
+}
+
+:global([data-no-flex-gap]) .actions,
+:global([data-no-flex-gap]) .rowActions,
+:global([data-no-flex-gap]) .sessionPicker {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+}
+
+:global([data-no-flex-gap]) .actions,
+:global([data-no-flex-gap]) .rowActions,
+:global([data-no-flex-gap]) .sessionPicker {
+  justify-content: start;
+}
+
+:global([data-no-flex-gap]) .status {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+}
+
+:global([data-no-flex-gap]) .listRow:not(.skillRow) > * + * {
+  margin-inline-start: 12px;
+}
+
+:global([data-no-flex-gap]) .inputRow > * + * {
+  margin-inline-start: 8px;
+}
+
+:global([data-no-flex-gap]) .rowTitle,
+:global([data-no-flex-gap]) .chips {
+  margin-right: -8px;
+  margin-bottom: -8px;
+}
+
+:global([data-no-flex-gap]) .rowTitle > *,
+:global([data-no-flex-gap]) .chips > * {
+  margin-right: 8px;
+  margin-bottom: 8px;
+}
+
+:global([data-no-flex-gap]) .heading {
+  margin-right: -16px;
+  margin-bottom: 8px;
+}
+
+:global([data-no-flex-gap]) .heading > * {
+  margin-right: 16px;
+  margin-bottom: 16px;
+}
+
+:global([data-no-flex-gap]) label.rowMeta > input,
+:global([data-no-flex-gap]) label.rowMeta > select,
+:global([data-no-flex-gap]) label.rowMeta > textarea {
+  margin-inline-start: 8px;
+}
+
+:global([data-no-flex-gap]) .card > * + * {
+  margin-top: 6px;
+}
+
+@media (max-width: 600px) {
+  :global([data-no-flex-gap]) .heading > .actions {
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+    margin-right: 8px;
+    margin-bottom: 8px;
+  }
+
+  :global([data-no-flex-gap]) .actions > * { margin: 0 8px 8px 0; }
+}

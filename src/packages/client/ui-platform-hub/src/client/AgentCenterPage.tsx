@@ -59,7 +59,7 @@ export function AgentCenterPage({ useRoster, refresh, loadPresentation, savePres
               <div key={preset.id} className={css.listRow}>
                 <div className={css.rowMain}>
                   <span className={css.rowTitle}>
-                    {shown.displayName ?? preset.name ?? preset.id}
+                    <span>{shown.displayName ?? preset.name ?? preset.id}</span>
                     <span className={css.rowName}>{preset.id}</span>
                     {preset.isDefault && <span className={clsx(css.badge, css.badgeDefault)}>{t('agents.default')}</span>}
                     {preset.broken !== undefined && <span className={clsx(css.badge, css.badgeBroken)}>{t('agents.broken')}</span>}

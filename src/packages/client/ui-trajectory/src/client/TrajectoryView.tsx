@@ -1,6 +1,6 @@
 /** Trajectory view: compact summary over a turn-aware event ledger. */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   AssistantBlock, AssistantMessageNode, ConvViewProps, MessageImageLoader,
   ToolCallBlock,
@@ -541,8 +541,16 @@ export function TrajectoryView({
     return true
   }, [hasResidentOlderHistory, loadOlder])
 
+  const viewRoot = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (typeof CSS !== 'undefined' && CSS.supports?.('selector(:has(*))')) return
+    const content = viewRoot.current?.closest('[data-conversation-content]')
+    content?.setAttribute('data-legacy-composer-overlay', '')
+    return () => { content?.removeAttribute('data-legacy-composer-overlay') }
+  }, [])
+
   return (
-    <div className={css.root} data-conversation-composer-overlay="">
+    <div ref={viewRoot} className={css.root} data-conversation-composer-overlay="">
       <TrajectoryToolbar
         actualDuration={actualDuration}
         onActualDurationChange={(nextActualDuration) => {

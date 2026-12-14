@@ -183,7 +183,7 @@
 .item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  --dsh-menu-item-gap: 6px;
   width: 100%;
   min-height: 34px;
   padding: 6px 8px;
@@ -211,6 +211,8 @@
   outline: none;
 }
 
+.item > * + * { margin-inline-start: var(--dsh-menu-item-gap); }
+
 .denseList .item {
   min-height: 30px;
   padding-block: 4px;
@@ -228,7 +230,7 @@
 
 .compactList .item {
   min-height: 24px;
-  gap: 5px;
+  --dsh-menu-item-gap: 5px;
   padding: 2px 6px;
   border-radius: var(--dsw-radius-sm);
   font-size: 11px;

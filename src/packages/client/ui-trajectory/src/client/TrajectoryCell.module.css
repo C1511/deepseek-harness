@@ -26,6 +26,13 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+:global([data-no-flex-gap]) .root > * + * {
+  margin-left: 24px;
+}
+:global([data-no-flex-gap]) .trailing > * + * {
+  margin-left: 12px;
+}
+
 .tagSlot {
   flex: none;
   width: 80px;

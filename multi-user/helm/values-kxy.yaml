@@ -1,0 +1,36 @@
+namespace: dsh-pg-test
+clusterDomain: cluster.local
+model:
+  baseUrl: http://192.168.10.5:33526/v1
+  contextWindow: 60000
+  defaultModel: qwen36-35B-A3B
+  maxTokens: 8192
+  models: qwen36-35B-A3B
+nginxImage: nginx:alpine
+nodePort: 31876
+nodeSelector:
+  kubernetes.io/hostname: kxy
+portalImage: dsh-portal:pg-test-v4
+publicOrigin: https://192.168.10.4:31876
+pullPolicy: Never
+slots: 50
+storage:
+  existingClaim: ""
+  size: 100Gi
+  storageClassName: ""
+tlsSecret: dsh-web-tls
+userImage: dsh-web:chrome75-pg-test-v5
+userResources:
+  limits:
+    cpu: "2"
+    memory: 6Gi
+  requests:
+    cpu: 500m
+    memory: 2Gi
+postgres:
+  image: postgres:17-alpine
+  dataParent: /data/chenqy
+  portalSecret: dsh-portal-db
+  # Keep existing browser sessions when upgrading the original PostgreSQL site.
+  cookiePrefixes:
+    dsh-pg-test: dsh_pgtest
