@@ -23,3 +23,22 @@ values-import.yml
 
 # 本地 IDE 设置
 /.idea/
+*.bundle
+# TypeScript 编译缓存
+*.tsbuildinfo
+/.doc-typecheck-*/
+
+# 编译产物
+/packages/**/lib/
+/apps/**/lib/
+/vendor/**/lib/
+/native/**/lib/
+/integrations/**/dist/
+
+# Web 和 CLI 构建产物
+/apps/web/dist/
+/apps/cli/docs/
+
+# 网站构建产物
+/website/.dist/
+/website/.generated/
