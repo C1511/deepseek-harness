@@ -18,10 +18,10 @@
  * scrollbar indirection away while it is elsewhere, so a list the user is not
  * pointing at carries no bar.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
-  FishLogo, IconAppsAddOutlineRegular, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
+  FishLogo, IconAppsAddOutlineRegular, IconChevronDownOutlineRegular, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
   IconPanelLeftOutlineRegular, IconPinFillRegular, focusWithoutRing, isBehindModal, isDarwinDesktop, Menu, ShortcutKeys, Toast,
   Tooltip, useModalLayer, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -78,7 +78,14 @@ type PanelRowProps =
   & Pick<SidebarSectionOwnerProps, 'wide'>
   & Pick<PropsRuntime<'sidebar'>, 'usePanelInfo'>
   & Pick<InjectFace<SidebarRootInjected>, 'selectPanel' | 'trackEntryClick' | 'setPinned'>
-  & { readonly unpinLabel: string; readonly unpinTooltip: string; readonly canUnpin: boolean }
+  & {
+    readonly unpinLabel: string
+    readonly unpinTooltip: string
+    readonly canUnpin: boolean
+    readonly nested: boolean
+    readonly expanded: boolean | undefined
+    readonly onToggle: (() => void) | undefined
+  }
   & PropsRenderFactories
 
 /** Analytics category of an official panel; other panels are never reported. */
@@ -90,20 +97,25 @@ function officialEntry(id: string): 'plugin' | 'cron' | undefined {
 /** Each panel row subscribes only to its own selection state. */
 function PanelRow({
   id, label, wide, unpinLabel, unpinTooltip, canUnpin, usePanelInfo, selectPanel, setPinned, trackEntryClick, renderFactorySlot,
+  nested, expanded, onToggle,
 }: PanelRowProps) {
   const active = usePanelInfo(info => info.activePanelId === id)
   return (
-    <div className={clsx(css.panelEntry, wide && css.panelEntryWide, active && css.panelEntryActive)}>
+    <div className={clsx(
+      css.panelEntry, wide && css.panelEntryWide, active && css.panelEntryActive, nested && css.panelEntryNested,
+    )}>
       <Tooltip label={label} delayMs={500} disabled={wide}>
         <button
           type="button"
           className={css.panelRow}
           aria-label={label}
           aria-current={active ? 'page' : undefined}
+          aria-expanded={onToggle === undefined ? undefined : expanded}
           onClick={() => {
             const entry = officialEntry(id)
             if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar' })
             selectPanel(id)
+            onToggle?.()
           }}
         >
           <span className={css.panelGlyph} aria-hidden="true">
@@ -112,6 +124,11 @@ function PanelRow({
           {wide && (
             <span className={clsx(css.panelTitle, css.wide)}>
               {label}
+            </span>
+          )}
+          {wide && onToggle !== undefined && (
+            <span className={clsx(css.panelChevron, expanded && css.panelChevronExpanded)} aria-hidden="true">
+              <IconChevronDownOutlineRegular size={14} />
             </span>
           )}
         </button>
@@ -193,11 +210,15 @@ export function SidebarRoot({
   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))
   // A page whose access snapshot excludes starting a Session offers no New Session affordance.
   const canStartSession = useRemoteAccess('session/create')
+  const visiblePanels = panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id))
+  const topLevelPanels = visiblePanels.filter(panel => panel.parentId === undefined
+    || !visiblePanels.some(candidate => candidate.id === panel.parentId))
   const toggleLabel = collapsed ? t('toggle.open') : t('toggle.collapse')
   // Wide content stays mounted while the collapse animates (fading via
   // .collapsed .wide), unmounts at settle, and remounts right away on expand.
   // A closed drawer retains its content with the rail phase already settled.
   const [settled, setSettled] = useState(collapsed)
+  const [openDrawers, setOpenDrawers] = useState<Record<string, boolean>>({})
   useEffect(() => {
     if (drawer || !collapsed) { setSettled(collapsed); return }
     const timer = window.setTimeout(() => { setSettled(true) }, COLLAPSE_SETTLE_MS)
@@ -363,7 +384,11 @@ export function SidebarRoot({
                     ? <GovFallbackMark size={24} />
                     : buildVersion === undefined
                       ? <FishLogo size={24} />
-                      : <span className={css.copyVersion} data-copy-version onClick={copyVersion(buildVersion)}><FishLogo size={24} /></span>,
+                      : (
+                        <span className={css.copyVersion} data-copy-version onClick={copyVersion(buildVersion)}>
+                          <FishLogo size={24} />
+                        </span>
+                      ),
                 })}
               </span>
               <span className={css.brandName}>
@@ -439,22 +464,36 @@ export function SidebarRoot({
         >
           {panels.length > 0 && (
             <nav className={css.panelList} aria-label={t('panels.label')}>
-              {panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
-                <PanelRow
-                  key={id}
-                  id={id}
-                  label={label}
-                  wide={wide}
-                  unpinLabel={t('panels.unpin', { name: label })}
-                  unpinTooltip={t('panels.unpinTooltip')}
-                  canUnpin={hasEntryActions && id !== FIXED_PANEL_ID}
-                  setPinned={setPinned}
-                  usePanelInfo={usePanelInfo}
-                  selectPanel={selectPanel}
-                  trackEntryClick={trackEntryClick}
-                  renderFactorySlot={renderFactorySlot}
-                />
-              ))}
+              {topLevelPanels.map((panel) => {
+                const children = visiblePanels.filter(candidate => candidate.parentId === panel.id)
+                const expanded = openDrawers[panel.id] ?? children.some(child => child.id === activePanelId)
+                const row = (entry: SidebarPanelMetadata, nested: boolean, hasDrawer = false) => (
+                  <PanelRow
+                    id={entry.id}
+                    label={entry.label}
+                    wide={wide}
+                    unpinLabel={t('panels.unpin', { name: entry.label })}
+                    unpinTooltip={t('panels.unpinTooltip')}
+                    canUnpin={hasEntryActions && entry.id !== FIXED_PANEL_ID}
+                    nested={nested}
+                    expanded={hasDrawer ? expanded : undefined}
+                    onToggle={hasDrawer ? () => {
+                      setOpenDrawers(current => ({ ...current, [panel.id]: !expanded }))
+                    } : undefined}
+                    setPinned={setPinned}
+                    usePanelInfo={usePanelInfo}
+                    selectPanel={selectPanel}
+                    trackEntryClick={trackEntryClick}
+                    renderFactorySlot={renderFactorySlot}
+                  />
+                )
+                return (
+                  <Fragment key={panel.id}>
+                    {row(panel, false, children.length > 0)}
+                    {wide && expanded && children.map(child => <Fragment key={child.id}>{row(child, true)}</Fragment>)}
+                  </Fragment>
+                )
+              })}
               {hasEntryActions && (
                 <PanelMoreMenu
                   wide={wide}

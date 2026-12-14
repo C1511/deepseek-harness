@@ -134,6 +134,7 @@ interface TestPanel {
   heading: string
   order?: number
   label?: SlotLabel
+  parentId?: MainPanelId
 }
 
 async function mountPanel(runtime: SlotTestRuntime, { heading, ...metadata }: TestPanel) {
@@ -170,6 +171,31 @@ async function mountPanels(runtime: SlotTestRuntime, locale: LocaleRuntime, beta
 }
 
 describe('sidebar global panels', () => {
+  it('expands a parent panel to reveal and open its child panel', async () => {
+    const { runtime, view, layout } = await bench()
+    await mountPanel(runtime, { id: ALPHA, heading: 'Alpha content', label: 'Alpha panel', order: 10 })
+    await mountPanel(runtime, {
+      id: BETA, parentId: ALPHA, heading: 'Beta content', label: 'Beta panel', order: 20,
+    })
+    const navigation = await view.findByRole('navigation', { name: 'Global panels' })
+    const parent = await within(navigation).findByRole('button', { name: 'Alpha panel' })
+
+    expect(parent.getAttribute('aria-expanded')).toBe('false')
+    expect(within(navigation).queryByRole('button', { name: 'Beta panel' })).toBeNull()
+    fireEvent.click(parent)
+    expect(parent.getAttribute('aria-expanded')).toBe('true')
+    expect(layout.selectPanel).toHaveBeenLastCalledWith(ALPHA)
+
+    const child = await within(navigation).findByRole('button', { name: 'Beta panel' })
+    fireEvent.click(child)
+    expect(layout.selectPanel).toHaveBeenLastCalledWith(BETA)
+    expect(await view.findByText('Beta content')).toBeTruthy()
+
+    fireEvent.click(parent)
+    expect(parent.getAttribute('aria-expanded')).toBe('false')
+    await waitFor(() => { expect(within(navigation).queryByRole('button', { name: 'Beta panel' })).toBeNull() })
+  })
+
   it('adds late registrations, removes each plugin contribution, and leaves no empty panel-list DOM', async () => {
     const { runtime, locale, view } = await bench()
     expect(runtime.slots.entries('sidebar.panellist')).toEqual([])

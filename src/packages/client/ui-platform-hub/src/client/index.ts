@@ -1,6 +1,6 @@
 /**
- * Platform hub, browser half: five sidebar sections fixed above the workspace
- * browser. Workbench overviews the other four and the recent Sessions; the MCP
+ * Platform hub, browser half: six sidebar sections fixed above the workspace
+ * browser. Workbench overviews the platform capabilities and recent Sessions; the MCP
  * center reads the Host's managed-server catalog through its stream and offers
  * probe/restart; the Skills center reads one Session's human-invocable catalog;
  * the Agent center reads the declared preset roster; the knowledge-base page
@@ -8,10 +8,11 @@
  * mounts from the WeKnora plugin, so
  * retrieval keeps running through the conversation tool rather than a new
  * browser-to-knowledge-base channel. The settings section of the same name
- * edits this account's own WeKnora endpoint and credential.
+ * edits this account's own WeKnora endpoint and credential. The legal-report
+ * agent is a self-contained browser simulation with local demo persistence.
  *
- * Every page is read-only, except that settings section; it writes through the
- * portal endpoint of the same origin, and the portal owns the profile block.
+ * Platform-catalog pages are read-only except for their publishing actions.
+ * Settings writes through the same-origin portal, which owns the profile block.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -35,7 +36,7 @@ import { createMcpCatalog } from './mcp-catalog.ts'
 import { createWeKnoraSettings } from './weknora-settings.ts'
 import { createAccountDevices } from './account-devices.ts'
 import { portalCsrfToken, portalFailure } from './portal-endpoint.ts'
-import { AgentCenterIcon, KnowledgeBaseIcon, McpCenterIcon, SkillsCenterIcon, WorkbenchIcon } from './icons.tsx'
+import { AgentCenterIcon, KnowledgeBaseIcon, LegalReportIcon, McpCenterIcon, SkillsCenterIcon, WorkbenchIcon } from './icons.tsx'
 import { AccountDevicesSection } from './AccountDevicesSection.tsx'
 import { AgentCenterPage } from './AgentCenterPage.tsx'
 import { KnowledgeBasePage } from './KnowledgeBasePage.tsx'
@@ -43,7 +44,8 @@ import { McpCenterPage } from './McpCenterPage.tsx'
 import { SkillsCenterPage } from './SkillsCenterPage.tsx'
 import { WeKnoraSettingsSection } from './WeKnoraSettingsSection.tsx'
 import { WorkbenchPage } from './WorkbenchPage.tsx'
-import { AGENTS_PANEL, KNOWLEDGE_PANEL, MCP_PANEL, SKILLS_PANEL, WORKBENCH_PANEL } from './panels.ts'
+import { LegalReportPage } from './legal-report/LegalReportPage.tsx'
+import { AGENTS_PANEL, KNOWLEDGE_PANEL, LEGAL_REPORT_PANEL, MCP_PANEL, SKILLS_PANEL, WORKBENCH_PANEL } from './panels.ts'
 import { en, zh, type PlatformHubLocaleKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -66,7 +68,7 @@ export const inject = [
 const LOG_PREFIX = 'ui-platform-hub'
 
 /**
- * Contribute the five platform sections, their pages, and the WeKnora settings section.
+ * Contribute the platform sections, their pages, and the WeKnora settings section.
  * @param ctx - browser services used by these contributions.
  */
 export function apply(ctx: ClientContext): void {
@@ -219,15 +221,23 @@ export function apply(ctx: ClientContext): void {
     }, WorkbenchPage)
     yield ctx.slots.register({
       name: 'main', key: MCP_PANEL, locale: NS,
-      inject: (): McpCenterInjected => ({ hooks: { catalog: mcp.source }, refresh: refreshMcp, probe, restart, loadPresentation, savePresentation, requestPublish: requestPublish('mcp') }),
+      inject: (): McpCenterInjected => ({
+        hooks: { catalog: mcp.source }, refresh: refreshMcp, probe, restart, loadPresentation,
+        savePresentation, requestPublish: requestPublish('mcp'),
+      }),
     }, McpCenterPage)
     yield ctx.slots.register({
       name: 'main', key: SKILLS_PANEL, locale: NS,
-      inject: (): SkillsCenterInjected => ({ loadSkills, loadPresentation, savePresentation, uploadSkill, loadSkillText, openSkillFile, startSession }),
+      inject: (): SkillsCenterInjected => ({
+        loadSkills, loadPresentation, savePresentation, uploadSkill, loadSkillText, openSkillFile, startSession,
+      }),
     }, SkillsCenterPage)
     yield ctx.slots.register({
       name: 'main', key: AGENTS_PANEL, locale: NS,
-      inject: (): AgentCenterInjected => ({ hooks: { roster: roster.source }, refresh: refreshRoster, loadPresentation, savePresentation, requestPublish: requestPublish('agent') }),
+      inject: (): AgentCenterInjected => ({
+        hooks: { roster: roster.source }, refresh: refreshRoster, loadPresentation,
+        savePresentation, requestPublish: requestPublish('agent'),
+      }),
     }, AgentCenterPage)
     yield ctx.slots.register({
       name: 'main', key: KNOWLEDGE_PANEL, locale: NS,
@@ -237,6 +247,9 @@ export function apply(ctx: ClientContext): void {
         reload: () => { weknora.reload() },
       }),
     }, KnowledgeBasePage)
+    yield ctx.slots.register({
+      name: 'main', key: LEGAL_REPORT_PANEL, locale: NS,
+    }, LegalReportPage)
   })
 
   ctx.slots.inject('sidebar.panellist', function* () {
@@ -260,6 +273,10 @@ export function apply(ctx: ClientContext): void {
       name: 'sidebar.panellist', id: KNOWLEDGE_PANEL, order: 50, locale: NS,
       label: () => t('panel.knowledge'),
     }, KnowledgeBaseIcon)
+    yield ctx.slots.register({
+      name: 'sidebar.panellist', id: LEGAL_REPORT_PANEL, parentId: AGENTS_PANEL, order: 60, locale: NS,
+      label: () => t('panel.legalReport'),
+    }, LegalReportIcon)
   })
 
   // 警用知识库的地址与凭据按账号配置：设置页一栏，写门户、由门户写进本账号 profile。

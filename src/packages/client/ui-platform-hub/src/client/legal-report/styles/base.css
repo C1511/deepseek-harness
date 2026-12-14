@@ -1,0 +1,279 @@
+/* ==========================================================================
+   Base Reset, Design Tokens & Animations (Chrome 109 / Win7 & Win10 Safe)
+   Rules are scoped to the legal-report panel during migration.
+   ========================================================================== */
+
+.sz-legal-report {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: 1 1 auto;
+  align-self: stretch;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  font-family: var(--font-sans);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  --brand-primary: var(--dsw-alias-button-info-fill);
+  --brand-primary-hover: var(--dsw-alias-button-info-hover);
+  --brand-light: rgba(96, 165, 250, 0.12);
+  --brand-light-hover: rgba(96, 165, 250, 0.2);
+  --brand-border: var(--dsw-static-blue-400);
+
+  --bg-canvas: var(--dsw-alias-bg-base);
+  --bg-surface: var(--dsw-alias-bg-layer-1);
+  --bg-subtle: var(--dsw-alias-bg-layer-2);
+  --bg-hover: var(--dsw-alias-interactive-bg-hover);
+  --bg-active-soft: var(--dsw-alias-interactive-bg-active);
+
+  --border-subtle: var(--dsw-alias-border-l2);
+  --border-input: var(--dsw-alias-border-l3);
+  --border-light: var(--dsw-alias-border-l1);
+
+  --text-primary: var(--dsw-alias-label-primary);
+  --text-secondary: var(--dsw-alias-label-secondary);
+  --text-muted: var(--dsw-alias-label-caption);
+
+  --status-success: var(--dsw-alias-state-success-primary);
+  --status-success-bg: var(--dsw-static-green-500-a08);
+  --status-success-bg-hover: var(--dsw-static-green-500-a12);
+  --status-success-border: var(--dsw-alias-state-success-primary);
+
+  --status-warning: var(--dsw-alias-state-warn-primary);
+  --status-warning-hover: var(--dsw-alias-state-warn-secondary);
+  --status-warning-bg: rgba(245, 158, 11, 0.1);
+  --status-warning-bg-hover: rgba(245, 158, 11, 0.18);
+  --status-warning-border: var(--dsw-alias-state-warn-primary);
+
+  --status-danger: var(--dsw-alias-state-error-primary);
+  --status-danger-hover: var(--dsw-alias-state-error-secondary);
+  --status-danger-bg: rgba(242, 90, 90, 0.1);
+  --status-danger-bg-hover: rgba(242, 90, 90, 0.18);
+  --status-danger-border: var(--dsw-alias-state-error-primary);
+
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-full: 9999px;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 4px 10px rgba(0, 0, 0, 0.10);
+  --shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.14);
+  --shadow-xl: 0 18px 40px rgba(0, 0, 0, 0.20);
+
+  --font-sans: var(--dsw-font-family);
+  --font-mono: var(--ds-font-family-code);
+}
+
+.sz-legal-report *,
+.sz-legal-report *::before,
+.sz-legal-report *::after {
+  box-sizing: border-box;
+}
+
+.sz-legal-report html,
+.sz-legal-report body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+}
+
+.sz-legal-report {
+  font-family: var(--font-sans);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.sz-legal-report ::selection {
+  background-color: var(--brand-light);
+  color: var(--brand-primary);
+}
+
+.sz-legal-report h1,
+.sz-legal-report h2,
+.sz-legal-report h3,
+.sz-legal-report h4,
+.sz-legal-report h5,
+.sz-legal-report h6,
+.sz-legal-report p,
+.sz-legal-report ul,
+.sz-legal-report ol,
+.sz-legal-report pre {
+  margin: 0;
+}
+
+.sz-legal-report button,
+.sz-legal-report input,
+.sz-legal-report select,
+.sz-legal-report textarea {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+.sz-legal-report button {
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.sz-legal-report button:disabled {
+  cursor: not-allowed;
+}
+
+.sz-legal-report a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.sz-legal-report svg {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.sz-legal-report .tabular-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Standard icon dimensions */
+.sz-legal-report .sz-icon-12 {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.sz-legal-report .sz-icon-14 {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.sz-legal-report .sz-icon-16 {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.sz-legal-report .sz-icon-20 {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.sz-legal-report .sz-icon-24 {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.sz-legal-report .sz-icon-28 {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.sz-legal-report .sz-icon-32 {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+
+/* Keyframes (Chrome 109 standard) */
+@keyframes szSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes szPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes tracePulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 63, 63, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(245, 63, 63, 0);
+  }
+}
+
+@keyframes paragraphFlash {
+  0% {
+    background-color: rgba(22, 93, 255, 0.16);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.sz-legal-report .sz-spin {
+  animation: szSpin 1s linear infinite;
+}
+
+.sz-legal-report .sz-pulse {
+  animation: szPulse 1.6s ease-in-out infinite;
+}
+
+.sz-legal-report .trace-bbox-pulse {
+  animation: tracePulse 2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.sz-legal-report .paragraph-flash {
+  animation: paragraphFlash 1.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sz-legal-report .snapshot-grid-bg {
+  background-color: var(--bg-hover);
+  background-image:
+    linear-gradient(to right, var(--border-light) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border-light) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Enterprise thin scrollbars (WebKit / Chrome 109) */
+.sz-legal-report ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.sz-legal-report ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sz-legal-report ::-webkit-scrollbar-thumb {
+  background: var(--border-input);
+  border-radius: 3px;
+}
+
+.sz-legal-report ::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
