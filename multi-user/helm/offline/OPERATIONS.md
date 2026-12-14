@@ -4,13 +4,14 @@
 
 ## 1. 值班人员快速操作
 
-发布人交付以下三个文件。原始 `values-import.yml` 留在内网，不随版本分发。
+发布人交付以下文件。原始 `values-import.yml` 留在内网，不随版本分发。
 
 | 文件 | 用途 |
 | --- | --- |
 | `dsh-update-60e47e90ed.sh` | 一键更新脚本，内含应用增量、Helm Chart 和 PostgreSQL 驱动 |
 | `dsh-update-60e47e90ed.sh.sha256` | 外层脚本校验值，与发布记录比对 |
 | `OPERATIONS.md` | 本手册 |
+| `verify-events.py` 和 `verify-events.py.sha256` | 独立只读核对工具与校验值，也适用于已解压的旧增量包 |
 
 在**原数据节点**进入脚本目录。下文假设配置也在这里。若配置在其他位置，将每条命令中的 `./values-import.yml` 替换为实际绝对路径。先校验来源和完整性，再执行脚本。
 
@@ -111,6 +112,25 @@ sudo kubectl -n "$NS" logs "deployment/$REL-portal" -c nginx --tail=60
 
 仅在受控终端查看日志，分享前移除身份信息、令牌和业务数据。应用升级采用 `--atomic --wait --timeout 10m`。Helm 阶段失败会尝试自动回退，独立验收失败不会触发自动回退。先看历史，若已回退成功，无需重复执行。
 
+### 滚动更新完成后事件数增加
+
+保持停写，保留现场和本次备份。先确认最新修订是本次升级且状态为 `deployed`。核对第 4 节的工作台、镜像和挂载。用**本次升级打印的原始 backup 路径**填写 `BK`。切勿删除新增事件、修改 `counts.txt` 或用重新执行时的计数代替原始基线。
+
+```bash
+sha256sum -c verify-events.py.sha256 &&
+sudo python3 -IBu ./verify-events.py --namespace "$NS" "$BK"
+```
+
+工具检查备份校验值，通过 `pg_restore -f -` 读取转储，通过一次只读 `pg_dump` 读取现库三张表。不会将转储 SQL 发给数据库。每次复查都会重新读取数据，需预留磁盘读取带宽及内存。核对范围不含工作区、技能或其他表。
+
+- 退出码 0 表示三张表与备份一致。如果之前曾看到更多事件，仍需查明为何减少。
+- 退出码 2 表示原账号、会话头及历史事件保持一致，且出现连续追加。保持停写，间隔一分钟重复检查，核对新增数量和摘要。用工作台任务记录、维护窗口及入口日志确认来源。恢复中断的会话可能补写 `tool/result`、`step/end`、`turn/end (interrupted)`，这些类型本身不能证明写入来源。
+- 其他错误、摘要变化、持续写入、来源不明或发现原记录变化时，保持停写，保留原备份，转入隔离排查。不要覆盖现库。
+
+确认追加符合预期并记录人工复核结论后，使用**原版本**脚本加 `--check`。应看到“该版本已部署”和“已核对”。仅显示“预检通过”意味着尚未完成验收。该检查只比较本次检查期间的计数。完成第 4 节业务验证再恢复访问。
+
+### 应用回退
+
 确认需要手工回退时，优先使用脚本升级前输出的命令。目标为**本次升级前记录的健康修订号**，不要直接用当前修订号减一。
 
 ```bash
@@ -155,7 +175,7 @@ OUT=$(mktemp -d)
 (cd "$PREV" && sha256sum -c dsh-update-60e47e90ed.sh.sha256) &&
 python3 multi-user/helm/offline/package-update.py \
   --source "$PREV/dsh-update-60e47e90ed.sh" --dest "$OUT" &&
-(cd "$OUT" && sha256sum -c dsh-update-60e47e90ed.sh.sha256 &&
+(cd "$OUT" && sha256sum -c dsh-update-60e47e90ed.sh.sha256 verify-events.py.sha256 &&
  bash dsh-update-60e47e90ed.sh --version &&
  bash dsh-update-60e47e90ed.sh --extract inspected) &&
 printf '新交付目录 %s\n' "$OUT"
@@ -164,7 +184,7 @@ printf '新交付目录 %s\n' "$OUT"
 - `--source` 还支持上版增量 `.tar.gz` 和最初的 `dsh-pg-fix-60e-incremental.tgz`。只复用摘要匹配的驱动、镜像清单与 Nginx 基线。新应用代码来自当前工作树。无需复制发布人的整个 `.dsh-build` 目录。
 - `one-click.sh.in` 负责单文件外层，解包后的 `update.sh` 校验内部文件，`update.py` 负责预检和升级，`backup-pg.sh` 负责备份。`OPERATIONS.md` 随发布单独分发。改动外层或手册可不改变应用版本，发布时同时记录外层 SHA-256 和 `--version` 的应用版本。文件名中的提交前缀只表示兼容基线。
 - 在独立测试站验证新包。覆盖错误端口、自定义 Nginx、备份失败时不更新、成功后重复执行跳过部署、工作台重建和应用回退。修改数据库结构、存储路径或拓扑需要单独评审，现有增量流程不会执行这些迁移。
-- 研发与运维交接时发布第 1 节的三个文件。按版本分别归档，不覆盖上一版，并保留原基础镜像。发布记录可使用下方模板。
+- 研发与运维交接时发布第 1 节的文件。按版本分别归档，不覆盖上一版，并保留原基础镜像。发布记录可使用下方模板。
 
 ```text
 变更单 / 负责人 / 复核人 / 维护时间

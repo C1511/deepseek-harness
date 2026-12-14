@@ -105,6 +105,10 @@ def package(source, dest):
     script.chmod(0o755)
     write_checksum(script)
     shutil.copyfile(APP / "helm/offline/OPERATIONS.md", dest / "OPERATIONS.md")
+    # Also usable with existing releases, without changing their application image tags.
+    verifier = dest / "verify-events.py"
+    verifier.write_bytes((APP / "helm/offline/verify-events.py").read_bytes().replace(b"\r\n", b"\n"))
+    write_checksum(verifier)
     print("DSH", version)
 
 
