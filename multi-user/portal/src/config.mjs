@@ -72,7 +72,7 @@ export const config = {
   portBase: int('DSH_PORT_BASE', 31100),
   slotMin: int('DSH_SLOT_MIN', 1),
   slotMax: int('DSH_SLOT_MAX', 50),
-  dshMemoryMb: int('DSH_MEMORY_MB', 1536),
+  dshMemoryMb: int('DSH_MEMORY_MB', 2560),
   dshNanoCpus: int('DSH_NANO_CPUS', 1_500_000_000),
   dshPidsLimit: int('DSH_PIDS_LIMIT', 512),
   dshUid: int('DSH_RUN_UID', 1000),
