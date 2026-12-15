@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import runtime_deps
 
 ROOT = Path(__file__).resolve().parents[3]
 # This branch's first PG release has the same src tree as 60e47e90ed (minus a zip).
@@ -21,7 +22,7 @@ def paths(*args):
 
 def changes():
     scope = ["src", "multi-user/portal/src", "multi-user/portal/assets", "multi-user/portal/package.json",
-             "multi-user/postgres", "multi-user/helm/dsh", "multi-user/scripts/userctl.mjs",
+             "multi-user/portal/package-lock.json", "multi-user/postgres", "multi-user/helm/dsh", "multi-user/scripts/userctl.mjs",
              "multi-user/helm/offline/update.py", "multi-user/helm/offline/update.sh",
              "multi-user/helm/offline/backup-pg.sh", "multi-user/helm/offline/UPDATE.md",
              "multi-user/helm/preserve-homes.py", "multi-user/helm/site-config.py",
@@ -34,19 +35,20 @@ def changes():
     if subprocess.run(["git", "cat-file", "-e", BASE + "^{commit}"], cwd=ROOT).returncode:
         raise ValueError(f"缺少发布基线 {BASE}，请使用包含该提交的完整 Git 仓库。")
     changed = paths("diff", "-z", "--name-only", "--no-renames", BASE, "--", *scope)
-    unsupported = changed & {"multi-user/postgres/schema.sql", "src/pnpm-lock.yaml", "src/pnpm-workspace.yaml"}
-    unsupported.update(name for name in changed if name.startswith(("src/native/", "src/patches/", "src/deploy/"))
-                       or name.startswith("src/") and name.endswith("/package.json"))
+    unsupported = {name for name in changed if name == "multi-user/postgres/schema.sql"
+                   or name.startswith(("src/native/", "src/deploy/"))}
     if unsupported:
-        raise ValueError(f"依赖、包定义、原生代码、部署或数据库结构变化需要单独适配：{sorted(unsupported)[:5]}")
+        raise ValueError(f"原生代码、部署或数据库结构变化需要单独适配：{sorted(unsupported)[:5]}")
     return changed
 
 
 def runtime_changes(changed):
-    return {name[4:] for name in changed if name.startswith((
-        "src/packages/", "src/vendor/", "src/apps/cli/", "src/apps/web/", "src/scripts/",
-        "src/tsconfig", "src/tsdown.")) and "/tests/" not in name and (
-            not name.endswith(".md") or "/assets/" in name)}
+    workspace = {"src/package.json", "src/pnpm-lock.yaml", "src/pnpm-workspace.yaml"}
+    prefixes = ("src/packages/", "src/vendor/", "src/apps/cli/", "src/apps/web/", "src/scripts/",
+                "src/patches/", "src/tsconfig", "src/tsdown.")
+    return {name[4:] for name in changed
+            if (name in workspace or name.startswith(prefixes)) and "/tests/" not in name
+            and (not name.endswith(".md") or "/assets/" in name)}
 
 
 def build(files, changed, commit):
@@ -72,6 +74,8 @@ def build(files, changed, commit):
         subprocess.run([pnpm, "install", "--frozen-lockfile", "--prefer-offline"], cwd=root, env=env, check=True)
         subprocess.run([pnpm, "run", "build:artifacts", "--serial"], cwd=root, env=env, check=True)
         collect(files, root, runtime)
+        if "pnpm-lock.yaml" in runtime:
+            runtime_deps.workbench(files, root, git("show", BASE + ":src/pnpm-lock.yaml").encode(), pnpm)
 
 
 def collect(files, root, runtime):

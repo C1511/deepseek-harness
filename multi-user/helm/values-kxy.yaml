@@ -1,4 +1,4 @@
-namespace: dsh-pg-test
+namespace: dsh-pg-31877
 clusterDomain: cluster.local
 model:
   baseUrl: http://192.168.10.5:33526/v1
@@ -7,11 +7,11 @@ model:
   maxTokens: 8192
   models: qwen36-35B-A3B
 nginxImage: nginx:alpine
-nodePort: 31876
+nodePort: 31877
 nodeSelector:
   kubernetes.io/hostname: kxy
 portalImage: dsh-portal:pg-test-v4
-publicOrigin: https://192.168.10.4:31876
+publicOrigin: https://192.168.10.4:31877
 pullPolicy: Never
 slots: 50
 storage:

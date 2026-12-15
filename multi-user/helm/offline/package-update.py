@@ -12,6 +12,7 @@ import sys
 import tarfile
 import tempfile
 import textwrap
+import runtime_deps
 import workbench
 
 APP = Path(__file__).resolve().parents[2]
@@ -66,14 +67,10 @@ def find_source():
 
 def payload(source, changed, commit):
     files = dependencies(source)
-    portal = json.loads((APP / "portal/package.json").read_bytes())
-    if portal.get("dependencies") or portal.get("optionalDependencies") != {
-            "postgres": json.loads(files["driver/package.json"])["version"]}:
-        raise ValueError("门户依赖已变化，请先更新离线依赖和镜像构建步骤。")
     for pattern in (
         "helm/dsh/*.yaml", "helm/dsh/templates/*.yaml", "helm/dsh/templates/*.tpl",
         "helm/site-config.py", "helm/preserve-homes.py", "helm/offline/backup-pg.sh",
-        "helm/offline/update.py", "portal/package.json", "portal/src/main.mjs",
+        "helm/offline/update.py", "helm/offline/upgrade_values.py", "portal/package.json", "portal/src/main.mjs",
         "portal/assets/profile-base.yml", "scripts/userctl.mjs", "postgres/Dockerfile.portal", "postgres/Dockerfile.user",
         "postgres/session.mjs", "postgres/install-provider.mjs", "docker/preview-fix/repair-preview.cjs",
     ):
@@ -113,6 +110,7 @@ def payload(source, changed, commit):
     files["helm/pg-server/values.yaml"] = b"image: postgres:17-alpine\n"
     for src, dest in (("update.sh", "update.sh"), ("UPDATE.md", "README.md")):
         files[dest] = (APP / "helm/offline" / src).read_bytes().replace(b"\r\n", b"\n")
+    runtime_deps.portal(files, APP / "portal")
     workbench.build(files, changed, commit)
     if any(any(c in name for c in "\r\n\\") for name in files):
         raise ValueError("文件名包含校验清单不支持的换行或反斜杠。")
@@ -172,9 +170,13 @@ def publish(source, dest=None):
             "dirty": bool(workbench.git("status", "--porcelain", "--", "src", "multi-user")),
             "changed": sorted(changed), "script_sha256": digest(script.read_bytes()),
             "workbench_files": sum(n.startswith("workbench/") for n in files),
+            "runtime_dependency_files": sum(n.startswith("portal/runtime/") or
+                                            (n.startswith("workbench/.dsh-deps/") and "/node_modules/" in n)
+                                            for n in files),
         }
         (stage / "release.json").write_bytes((json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode())
-        print(f"应用版本 {version}，工作台产物 {report['workbench_files']} 个")
+        print(f"应用版本 {version}，工作台产物 {report['workbench_files']} 个，"
+              f"额外运行时依赖文件 {report['runtime_dependency_files']} 个")
         # Changes to operations docs, the wrapper or build provenance need their
         # own directory even if the deployed image version stays the same.
         delivery = digest(checksums({p.name: p.read_bytes() for p in stage.iterdir()}))[:8]

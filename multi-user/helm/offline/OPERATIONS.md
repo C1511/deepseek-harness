@@ -39,6 +39,20 @@ sudo bash ./dsh-update-60e47e90ed.sh ./values-import.yml
 - 正式配置参照仓库的 `multi-user/helm/values-kxy.yaml`。文件中需明确给出 `namespace`、`postgres.dataParent` 和 `nodeSelector.kubernetes.io/hostname`。核对 `nodePort`、`publicOrigin`、`tlsSecret`、模型、资源、`postgres.portalSecret` 和 Cookie 前缀。配置合并顺序为当前 Helm 完整值、内网文件、脚本生成的镜像覆盖。脚本不会修改内网文件。
 - 预检不能判断用户是否已停写，也不能保证磁盘空间充足。按数据库大小、独立工作区、未挂载主目录及 Docker 构建空间预留容量。默认备份父目录为 `<postgres.dataParent>/.dsh-backups/<namespace>`。如需独立磁盘，预检和更新都追加同一参数，例如 `--backup-dir /mnt/private-backups`。每次更新会创建新的私有子目录，禁止放在站点目录内。
 
+### 随增量包调整站点配置
+
+先用 `--check` 核对站点和变更字段。即使应用版本相同，配置改变也会执行备份和 Helm 更新。仅在应用与配置都已部署时跳过更新。
+
+| 配置 | 升级前核对 |
+|---|---|
+| `slots` | 只允许保持或增加。从 1 调至 50 会新增 49 个 Service，不会创建账号或预启动 49 个工作台。同名 Service 已存在时停止。确认集群有足够的 Service IP 和配额 |
+| `model` | 使用 HTTP(S) 接口和逗号分隔的模型名。默认模型应在列表内。上下文长度和最大输出使用非负整数，0 表示未指定。另行确认接口可达、凭据有效 |
+| `userResources.requests/limits` | CPU 用核数或 m，内存用字节、Mi、Gi 等。请求不得大于上限。确认节点可容纳升级后运行的工作台 |
+| `nodePort`、`publicOrigin` | 使用集群允许且空闲的端口。直连时同步修改 HTTPS 入口的端口。预检需能列出全集群 Service。使用代理时核对上游、证书和防火墙，升级后验证登录 |
+| `tlsSecret`、`nginxImage`、`pullPolicy` | 先在目标命名空间准备 TLS Secret，在节点导入兼容的 Nginx 镜像。保留原证书及镜像供回退。拉取策略限 Never、IfNotPresent |
+
+`portalImage` 和 `userImage` 由包内版本覆盖。命名空间选择已有站点。修改节点、集群域名、存储、PostgreSQL 或 Cookie 配置需单独处理。升级成功后再开放新增槽位，避免回退时新账号失去对应 Service。
+
 可在数据节点运行以下只读检查。用预检结果填写变量，后续命令沿用同一 Bash 会话。
 
 ```bash
@@ -101,7 +115,9 @@ sudo kubectl -n "$NS" get pods,pvc
 | 备份失败或两份主目录冲突 | 不替换旧 Pod。核对空间、权限、工作区写入和两份文件，保存副本并人工合并后重试 |
 | 旧对话看不到技能或文件 | 查原项目工作目录、UUID、工作区与主目录挂载，再核对 profile 搜索路径及文件插件 |
 | 工作台请求返回 403 | 强制刷新，核对入口域名、协议、Cookie 前缀及入口 HTML 中的 `dsh-portal-csrf-cookie`。不要关闭 CSRF 校验 |
-| 升级超时或独立验收失败 | 保持停写，核对修订历史、应用镜像、用户 Deployment 和事件，再决定是否回退 |
+| Helm 升级未成功返回 | 保持停写，用 `helm history` 核对是否回退和当前修订号 |
+| Helm 已部署，验收未通过 | 部署已经生效，独立验收不会触发回滚。保持停写，按具体报错核对门户、工作台和备份，再决定是否回退 |
+| 旧包在门户就绪后提示 `unable to upgrade connection: Unauthorized` | `kubectl exec` 建立容器连接时鉴权失败。核对 kubelet 日志和 API Server 客户端证书信任链。新版从就绪 Pod 取得门户容器 ID，通过节点本地 Docker 检查同一个健康接口 |
 
 ```bash
 sudo helm history "$REL" -n "$NS"
@@ -165,7 +181,13 @@ sudo kubectl -n "$NS" rollout status "deployment/$REL-portal" --timeout=10m
 
 工作台的 `src/apps/web`、`src/apps/cli`、`src/packages`、`src/vendor` 或构建代码变化时，构建机还需要 Node.js 24.9+、pnpm 11.28.5 和本地依赖缓存或可用的依赖源。脚本在临时目录按锁文件安装并串行构建 gov 版。仅 Web 变化时附带 Web 静态产物。公共模块可能被其他包内联，因此模块变化时一起交付编译后的运行库和 Web 产物。内网服务器仍使用离线 Docker 构建。安装或编译失败时不发布新包。
 
-此流程仅面向第 2 节的部署环境。依赖清单、原生代码、部署脚本或数据库结构发生不兼容变化时需要单独适配。桌面端、独立 Docker 部署和数据库迁移不在此包范围内。
+工作台的 `package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml` 或 `src/patches/` 变化时会触发重建。修改依赖后请同步更新锁文件，构建机仍使用 `pnpm install --frozen-lockfile`。
+
+每次更新都从固定镜像构建。脚本对比 `dec6e7bdf7` 和当前 pnpm 锁文件，只附带新增或升级的工作台生产依赖及所需的传递依赖。已有版本通过镜像内的链接复用，开发依赖和已编入前端的开发库不另行复制。即使与上一次交付相同，只要基础镜像缺少该包，本次仍会携带。查看 `release.json` 的 `runtime_dependency_files` 可核对额外依赖文件数，零表示无额外依赖文件。固定 PostgreSQL 驱动单独校验，不计入该数。
+
+门户增加运行时依赖时构建机还需要 npm。建议一并提交 `multi-user/portal/package-lock.json`，有锁文件时使用 `npm ci`，否则按清单安装生产依赖。构建机按 Linux x64 glibc 收集运行时包，禁用安装脚本。需要安装脚本编译或下载二进制文件的模块需另行适配。现场构建镜像无需访问 npm。
+
+此流程仅面向第 2 节的部署环境。原生代码、部署脚本或数据库结构变化时需要单独适配。桌面端、独立 Docker 部署和数据库迁移不在此包范围内。
 
 ### 发布前测试和指定交付目录
 
@@ -175,6 +197,7 @@ sudo kubectl -n "$NS" rollout status "deployment/$REL-portal" --timeout=10m
 git status --short
 git rev-parse HEAD
 python3 -B multi-user/helm/offline/test_package_update.py
+python3 -B multi-user/helm/offline/test_upgrade_values.py
 node --test multi-user/portal/test/persistence.mjs
 node multi-user/portal/test/smoke.mjs
 python3 -B multi-user/postgres/test-migration.py

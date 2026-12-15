@@ -21,6 +21,9 @@ except ImportError:
 
 KIT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(KIT / "helm"))
+sys.path.insert(0, str(KIT / "helm/offline"))
+import upgrade_values
+
 homes = importlib.import_module("preserve-homes")
 require = homes.require
 VERSION = hashlib.sha256((KIT / "SHA256SUMS").read_bytes()).hexdigest()[:12]
@@ -67,9 +70,10 @@ def env(app, name):
     return item
 
 
-def check_diff(old, new, release):
+def check_diff(old, new, release, current, target):
     # Normalize only changes owned by this release. Never print a rendered manifest.
     compare = copy.deepcopy(new)
+    upgrade_values.normalize(old, compare, release, current, target)
     key = ("Deployment", release + "-portal")
     config = ("ConfigMap", release + "-nginx")
     before, after = old[key], compare[key]
@@ -142,7 +146,13 @@ def build(role, plan, temp):
             dest = context / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(name, dest)
-            dest.chmod(0o644)
+            mode = 0o644
+            if name.startswith(("workbench/.dsh-deps/", "portal/runtime/")):
+                # The archive traverses Windows and loses Unix execute bits.
+                with dest.open("rb") as stream:
+                    if stream.read(4).startswith((b"\x7fELF", b"#!")):
+                        mode = 0o755
+            dest.chmod(mode)
     # update.sh keeps backups private with umask 077. Docker COPY preserves
     # directory modes, and the workbench runs as uid 1000.
     for directory in context.rglob("*"):
@@ -163,14 +173,64 @@ def user_deployments(ns, selector):
     return {d["metadata"]["name"]: d for d in homes.kubectl(ns, "deployments", "-l", selector)["items"]}
 
 
-def verify(ns, rel, db, selector, previous, counts):
+def check_services(ns, rel, current, target, *, applied=False):
+    moving = current["nodePort"] != target["nodePort"]
+    if moving and not applied:
+        services = json.loads(output("kubectl", "get", "services", "-A", "-o", "json"))["items"]
+        for svc in services:
+            meta = svc["metadata"]
+            ports = svc["spec"].get("ports", [])
+            require(all(p.get("nodePort") != target["nodePort"] for p in ports)
+                    and svc["spec"].get("healthCheckNodePort") != target["nodePort"],
+                    f"nodePort {target['nodePort']} 已被 {meta['namespace']}/{meta['name']} 占用。")
+        services = [s for s in services if s["metadata"]["namespace"] == ns]
+    else:
+        services = homes.kubectl(ns, "services")["items"]
+    by_name = {s["metadata"]["name"]: s["spec"] for s in services}
+    values = target if applied else current
+    require(by_name[rel + "-portal"]["ports"][0]["nodePort"] == values["nodePort"],
+            "现网 nodePort 与预期不符。")
+    for slot in range(1, target["slots"] + 1):
+        expected = upgrade_values.slot_service(rel, slot)
+        name = expected["metadata"]["name"]
+        if slot > values["slots"]:
+            require(name not in by_name, f"新增槽位 Service 已存在 {name}，请先核对归属。")
+            continue
+        spec = by_name.get(name, {})
+        ports = spec.get("ports", [])
+        require(spec.get("selector") == expected["spec"]["selector"] and spec.get("type") == "ClusterIP"
+                and len(ports) == 1 and ports[0].get("protocol") == "TCP"
+                and expected["spec"]["ports"][0].items() <= ports[0].items(),
+                f"工作台 Service 缺失或路由与预期不符 {name}。")
+
+
+def portal_health(ns, rel):
+    # Use the same local Docker runtime as the PG checks. kubectl exec also
+    # needs a separate streaming connection from the API server to kubelet.
+    label = f"app.kubernetes.io/instance={rel},dsh-role=portal"
+    pods = [p for p in homes.kubectl(ns, "pods", "-l", label)["items"]
+            if not p["metadata"].get("deletionTimestamp")]
+    require(len(pods) == 1, "无法确定唯一的门户 Pod。")
+    pod = pods[0]
+    statuses = [c for c in pod["status"].get("containerStatuses", []) if c["name"] == "portal"]
+    require(len(statuses) == 1 and statuses[0].get("ready"), "门户容器尚未就绪。")
+    cid = statuses[0].get("containerID", "")
+    require(re.fullmatch(r"docker://[a-f0-9]{64}", cid), "无法识别门户 Docker 容器。")
+    probe = ("fetch('http://127.0.0.1:3100/_dsh/health',{signal:AbortSignal.timeout(10000)})"
+             ".then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))")
+    result = subprocess.run(["docker", "exec", cid.removeprefix("docker://"), "node", "-e", probe])
+    require(result.returncode == 0, f"门户容器内 /_dsh/health 检查未通过，退出码 {result.returncode}。")
+
+
+def verify(ns, rel, db, selector, previous, counts, current, target):
     print("检查门户、工作台、持久化挂载和数据库记录数…")
     run("kubectl", "-n", ns, "rollout", "status", "deployment/" + rel + "-portal", "--timeout=10m")
     portal = homes.kubectl(ns, "deployment", rel + "-portal")
+    upgrade_values.check_portal(portal, target)
+    check_services(ns, rel, current, target, applied=True)
     require(container(portal)["image"] == IMAGES["portalImage"] and
             env(container(portal), "DSH_IMAGE")["value"] == IMAGES["userImage"], "门户镜像未更新。")
-    run("kubectl", "-n", ns, "exec", "deployment/" + rel + "-portal", "-c", "portal", "--", "node", "-e",
-        "fetch('http://127.0.0.1:3100/_dsh/health').then(r=>process.exit(r.ok?0:1))")
+    portal_health(ns, rel)
     users = user_deployments(ns, selector)
     require(users.keys() == previous.keys(), "工作台清单发生变化，请保持停写并核对。")
     for name, deploy in users.items():
@@ -191,6 +251,22 @@ def verify(ns, rel, db, selector, previous, counts):
     actual = output("docker", "exec", db, "psql", "-X", "-U", "postgres", "-d", "dsh", "-Atc", COUNTS)
     require(actual == counts, f"账号|会话|事件数量发生变化 {counts} → {actual}，请保持停写并核对。")
     print(f"已核对 {len(users)} 个工作台，账号|会话|事件 {actual}")
+
+
+def accept_deployment(ns, rel, db, selector, previous, counts, current, target, *, backup=None):
+    try:
+        verify(ns, rel, db, selector, previous, counts, current, target)
+    except (Exception, KeyboardInterrupt) as error:
+        if isinstance(error, subprocess.CalledProcessError):
+            cmd = error.cmd
+            action = cmd[3] if cmd[:2] == ["kubectl", "-n"] else cmd[1]
+            reason = f"{cmd[0]} {action} 退出码 {error.returncode}"
+        else:
+            reason = str(error) if isinstance(error, ValueError) else type(error).__name__
+        location = f" 备份位于 {backup}。" if backup else ""
+        sys.exit(f"Helm 已部署，验收未通过，未自动回滚。原因为 {reason}\n"
+                 f"请保持停写，核对 helm history {rel} -n {ns} 和验收结果。{location}")
+    print("验收通过。")
 
 
 def upgrade(args, temp, site, ns, root, hostname):
@@ -225,8 +301,16 @@ def upgrade(args, temp, site, ns, root, hostname):
     values = yaml.safe_load(live.read_text())
     require(values.get("namespace") == ns and values.get("postgres") and
             values["pullPolicy"] in ("Never", "IfNotPresent"), "原站点不符合单节点离线 PostgreSQL 部署条件。")
-    require(str(homes.kubectl(ns, "service", rel + "-portal")["spec"]["ports"][0]["nodePort"]) ==
-            str(values["nodePort"]), "现网端口与 Helm 记录不符。")
+    target = upgrade_values.plan(values, yaml.safe_load(site.read_text()))
+    upgrade_values.check_portal(portal, values)
+    check_services(ns, rel, values, target)
+    if target["tlsSecret"] != values["tlsSecret"]:
+        secret = homes.kubectl(ns, "secret", target["tlsSecret"])
+        require(secret.get("type") == "kubernetes.io/tls" and
+                all(secret.get("data", {}).get(k) for k in ("tls.crt", "tls.key")),
+                "目标 tlsSecret 缺少 TLS 证书或私钥。")
+    if target["nginxImage"] != values["nginxImage"]:
+        require(image_info(target["nginxImage"]), "本地缺少目标 nginxImage，请先导入镜像。")
     run("kubectl", "-n", ns, "get", "secret", values["tlsSecret"], values["postgres"]["portalSecret"],
         "dsh-postgresql", "-o", "name")
     overlay = temp / "images.yaml"
@@ -234,7 +318,7 @@ def upgrade(args, temp, site, ns, root, hostname):
     params = [rel, "helm/dsh", "-n", ns, "-f", live, "-f", site, "-f", overlay]
     old = manifest(output("helm", "get", "manifest", rel, "-n", ns))
     new = manifest(output("helm", "template", *params, "--is-upgrade"))
-    check_diff(old, new, rel)
+    check_diff(old, new, rel, values, target)
     config_name = rel + "-nginx"
     require(homes.kubectl(ns, "configmap", config_name)["data"] == old["ConfigMap", config_name]["data"],
             "现网 Nginx ConfigMap 与 Helm 记录不一致，请先核对定制内容。")
@@ -249,7 +333,7 @@ def upgrade(args, temp, site, ns, root, hostname):
     previous = user_deployments(ns, selector)
     if old == new:
         print("该版本已部署，跳过构建、备份和 Helm 更新。")
-        verify(ns, rel, db, selector, previous, counts)
+        accept_deployment(ns, rel, db, selector, previous, counts, values, target)
         return
     parent = args.backup_dir or root.parent / ".dsh-backups" / ns
     require(root != parent and root not in parent.parents and parent.resolve() == parent, "备份不能位于站点内或通过软链接。")
@@ -270,13 +354,15 @@ def upgrade(args, temp, site, ns, root, hostname):
     require((backup / "counts.txt").read_text().strip() == counts, "备份期间数据库记录数有变化。")
     homes.main(ns, rel, root, hostname)
     require(revision(ns, rel) == old_rev, "备份期间有其他 Helm 更新，已停止。")
+    check_services(ns, rel, values, target)
     print(f"仅回退应用的命令为 helm rollback {rel} {old_rev} -n {ns} --wait --timeout 10m")
     try:
         run("helm", "upgrade", *params, "--reset-values", "--atomic", "--wait", "--timeout", "10m")
-        verify(ns, rel, db, selector, previous, counts)
     except (Exception, KeyboardInterrupt):
-        print(f"升级或验收失败，请保持停写，先核对 helm history {rel} -n {ns}。备份位于 {backup}。", file=sys.stderr)
+        print(f"Helm 升级未成功返回，请保持停写，用 helm history {rel} -n {ns} 核对回滚状态。备份位于 {backup}。", file=sys.stderr)
         raise
+    print("Helm 部署成功，开始升级后验收。")
+    accept_deployment(ns, rel, db, selector, previous, counts, values, target, backup=backup)
     print(f"升级完成。备份及后续部署所需的 images.yaml 位于 {backup}")
 
 

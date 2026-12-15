@@ -24,10 +24,13 @@ sudo bash dsh-update-60e47e90ed/update.sh /path/to/values-import.yml
 
 - 已有单节点 Linux amd64、Kubernetes 与本机 Docker 共享镜像库、Helm 3、kubectl、Python 3.9+ 和 PyYAML、rsync、系统标准工具、PG 17 和原 JuiceFS 挂载。文件版、独立 Docker、外部数据库或 containerd 部署需另行适配。
 - 从原离线包保留的 `dsh-portal:k8s-v5`、`dsh-web:chrome75-layout-v7-k8s` 离线构建，也可使用与原包 ID 一致的 PG v3 门户和 PG v4 工作台镜像。若预检提示缺镜像，请从原离线包补齐。保留原站镜像供回退。无需连接外网、npm 或镜像仓库。
-- 配置需明确给出 namespace、postgres.dataParent、nodeSelector.kubernetes.io/hostname。脚本从该命名空间唯一门户识别 release。优先使用指定路径，省略时在执行目录、包目录、包内 helm 和包的父目录查找唯一的 values-import.yml。不会修改原文件。以当前 Helm 值为基础，叠加内网配置，最后覆盖两个应用镜像。若存在自定义 Nginx 配置，或渲染结果涉及端口、存储、模型、TLS 等其他变化，脚本会停止。
+- 配置需明确给出 namespace、postgres.dataParent、nodeSelector.kubernetes.io/hostname。脚本从该命名空间唯一门户识别 release。优先使用指定路径，省略时在执行目录、包目录、包内 helm 和包的父目录查找唯一的 values-import.yml。不会修改原文件。以当前 Helm 值为基础，叠加内网配置，最后覆盖两个应用镜像。
+- 预检会列出变更字段。允许增加 slots、调整模型、工作台 CPU 和内存、HTTPS 入口与 NodePort、TLS Secret、Nginx 镜像及离线拉取策略。确认集群配额、入口可达性、证书和本地镜像。扩容只新增槽位 Service，验收后再启用新槽位。缩容、节点和存储迁移、PostgreSQL 配置或自定义 Nginx 等变更需单独处理。
 - 先备份并核验数据库、工作区，再补存未挂载的 /home/node。有冲突时保留两份并停止。应用更新会短暂中断门户及工作台。成功后核对账号、会话、事件数量，检查工作台状态。后续如手动执行 Helm 部署，请使用本包的 helm/dsh 并将备份下 images.yaml 作为最后一个 -f，防止切回旧镜像。
 - 恢复入口前，强制刷新浏览器，用原账号验证旧对话、技能和已有文件，测试新建文件、预览以及此前报 403 的操作。容器中已经消失且没有备份的文件无法恢复。/tmp 仍为临时目录。
 
 ## 失败处理
 
-预检、构建、备份或补存失败时不会执行 Helm 更新。修正原因后可重跑，已部署相同版本会跳过更新并重新验收。Helm 使用 --atomic，升级阶段失败会尝试回滚。后续独立验收失败时保留现场，继续停写并核对脚本显示的 helm history、Pod 事件与备份。需回退时使用升级前输出的 helm rollback 命令，确认工作台镜像、挂载和健康状态后再恢复访问。Helm 回退仅涉及应用资源，不能还原数据库、工作区及用户目录。不要在活跃 JuiceFS 上直接覆盖数据库。
+预检、构建、备份或补存失败时不会执行 Helm 更新。修正原因后可重跑，已部署相同版本会跳过更新并重新验收。Helm 使用 --atomic，升级阶段失败会尝试回滚。
+
+看到“Helm 已部署，验收未通过”表示部署已经生效，独立验收未完成或发现异常，脚本返回非零退出码且不会自动回滚。门户健康检查使用节点本地 Docker 在就绪的门户容器内访问 /_dsh/health。保留现场，继续停写并核对脚本显示的 helm history、Pod 事件与备份。需回退时使用升级前输出的 helm rollback 命令，确认工作台镜像、挂载和健康状态后再恢复访问。Helm 回退仅涉及应用资源，不能还原数据库、工作区及用户目录。不要在活跃 JuiceFS 上直接覆盖数据库。

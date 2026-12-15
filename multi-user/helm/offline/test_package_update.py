@@ -1,16 +1,19 @@
 """Exercise the offline packager in a throwaway Git repository without Docker."""
 import base64
+import copy
 import importlib
 import io
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import workbench
+import runtime_deps
 
 pack = importlib.import_module("package-update")
 
@@ -27,7 +30,7 @@ class PackageTest(unittest.TestCase):
                      "postgres/schema.sql", "postgres/install-provider.mjs", "postgres/session.mjs",
                      "postgres/Dockerfile.portal", "postgres/Dockerfile.user", "docker/preview-fix/repair-preview.cjs",
                      "helm/site-config.py", "helm/preserve-homes.py", "helm/offline/backup-pg.sh",
-                     "helm/offline/update.py", "helm/offline/update.sh", "helm/offline/UPDATE.md",
+                     "helm/offline/update.py", "helm/offline/upgrade_values.py", "helm/offline/update.sh", "helm/offline/UPDATE.md",
                      "helm/offline/one-click.sh.in", "helm/offline/OPERATIONS.md", "helm/offline/verify-events.py"):
             (app / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(pack.APP / name, app / name)
@@ -65,6 +68,7 @@ class PackageTest(unittest.TestCase):
         out = pack.publish(self.source)
         script = out / (pack.NAME + ".sh")
         info = json.loads((out / "release.json").read_bytes())
+        self.assertEqual(info["runtime_dependency_files"], 0)
         self.assertEqual(pack.digest(script.read_bytes()), info["script_sha256"])
         body = script.read_bytes().split(b"<<'DSH_ARCHIVE'\n")[1].split(b"\nDSH_ARCHIVE\n")[0]
         with tarfile.open(fileobj=io.BytesIO(base64.b64decode(body))) as archive:
@@ -76,6 +80,7 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(files["portal/assets/new.png"], asset.read_bytes())
         self.assertNotIn("portal/src/log.mjs", files)
         self.assertNotIn("values-import.yml", files)
+        self.assertIn("helm/offline/upgrade_values.py", files)
         self.assertEqual(pack.find_source(), script)
         self.assertEqual(pack.publish(script), out)
         new.write_bytes(b"export const feature = false\n")
@@ -90,6 +95,111 @@ class PackageTest(unittest.TestCase):
             workbench.changes()
         with patch.object(pack, "DEPENDENCY_HASH", "wrong"), self.assertRaises(ValueError):
             pack.dependencies(self.source)
+
+    def test_dependency_changes_trigger_workbench_build(self):
+        names = {"src/package.json", "src/packages/client/example/package.json", "src/pnpm-lock.yaml",
+                 "src/pnpm-workspace.yaml", "src/patches/example.patch"}
+        for name in names:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"changed")
+            self.assertEqual(workbench.runtime_changes({name}), {name[4:]})
+        workbench.git("add", "src")
+        self.assertEqual(workbench.changes(), names)
+        for name in ("src/native/example.c", "src/deploy/example.sh"):
+            path = self.root / name
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"changed")
+            workbench.git("add", name)
+            with self.assertRaisesRegex(ValueError, name):
+                workbench.changes()
+
+    def test_portal_packages_only_new_runtime_dependencies(self):
+        files = pack.payload(self.source, workbench.changes(), "abcdef0")
+        self.assertFalse(any(n.startswith("portal/runtime/") for n in files))
+        self.assertNotIn(b"portal/runtime/", files["postgres/Dockerfile.portal"])
+        manifest = self.portal / "package.json"
+        manifest.write_bytes(b'{"dependencies":{"example":"1.0.0"},"optionalDependencies":{"postgres":"3.4.7"}}')
+        changed = workbench.changes()
+
+        def install(args, cwd, check):
+            self.assertIn("--omit=dev", args)
+            self.assertIn("--os=linux", args)
+            self.assertTrue(check)
+            for name in ("example", "@scope/transitive", "postgres"):
+                folder = cwd / "node_modules" / name
+                folder.mkdir(parents=True)
+                (folder / "package.json").write_bytes(b'{"version":"3.4.7"}')
+
+        with patch.object(shutil, "which", return_value="npm"), patch.object(
+                workbench, "paths", return_value=set()), patch("subprocess.run", install):
+            files = pack.payload(self.source, changed, "abcdef0")
+        self.assertIn("portal/runtime/example/package.json", files)
+        self.assertIn("portal/runtime/@scope/transitive/package.json", files)
+        self.assertNotIn("portal/runtime/postgres/package.json", files)
+        self.assertIn(b"COPY portal/runtime/ /app/node_modules/", files["postgres/Dockerfile.portal"])
+        self.assertEqual(files["portal/package.json"], manifest.read_bytes())
+
+    def test_runtime_delta(self):
+        before = {
+            "importers": {"apps/cli": {"dependencies": {"a": {"version": "1"}}}},
+            "snapshots": {"a@1": {"dependencies": {"shared": "1"}}, "shared@1": {}},
+            "packages": {"a@1": {"resolution": {}}, "shared@1": {"resolution": {}}},
+        }
+        after = copy.deepcopy(before)
+        after["importers"]["apps/cli"]["devDependencies"] = {"dev-only": {"version": "2"}}
+        self.assertEqual(runtime_deps.plan(before, after), ({}, {}, []))
+        after["importers"]["apps/cli"]["dependencies"]["a"]["version"] = "2"
+        after["snapshots"].update({"a@2": {"dependencies": {"shared": "1", "extra": "1"},
+                                           "optionalDependencies": {"windows": "1"}}, "extra@1": {}})
+        after["packages"].update({"windows@1": {"os": ["win32"]}, "a@2": {"resolution": {}},
+                                  "extra@1": {"resolution": {}}})
+        added, reused, links = runtime_deps.plan(before, after)
+        self.assertEqual(added, {"a@2": ["apps/cli", "a"], "extra@1": ["apps/cli", "a", "extra"]})
+        self.assertEqual(reused["shared@1"], ["apps/cli", "a", "shared"])
+        self.assertIn(("a@2", "shared", "shared@1"), links)
+        self.assertIn(("apps/cli", "a", "a@2"), links)
+
+    def test_transitive_upgrade_and_reused_reference(self):
+        before = {
+            "importers": {"apps/cli": {"dependencies": {"a": {"version": "1"}}}},
+            "snapshots": {"a@1": {"dependencies": {"child": "1"}}, "child@1": {}},
+            "packages": {"a@1": {"resolution": {}}, "child@1": {"resolution": {}}},
+        }
+        after = copy.deepcopy(before)
+        after["importers"]["apps/cli"]["dependencies"]["child"] = {"version": "1"}
+        added, _, links = runtime_deps.plan(before, after)
+        self.assertFalse(added)
+        self.assertEqual(links, [("apps/cli", "child", "child@1")])
+        after["snapshots"]["a@1"]["dependencies"]["child"] = "2"
+        after["snapshots"]["child@2"] = {}
+        after["packages"]["child@2"] = {"resolution": {}}
+        added, _, links = runtime_deps.plan(before, after)
+        self.assertEqual(added, {"child@2": ["apps/cli", "a", "child"]})
+        self.assertIn(("a@1", "child", "child@2"), links)
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node.js")
+    def test_offline_link_reuses_old_dependency_before_upgrade(self):
+        modules = self.root / "apps/cli/node_modules"
+        modules.mkdir(parents=True)
+        old = self.root / "node_modules/.pnpm/a@1/node_modules"
+        new = self.root / ".dsh-deps/new/node_modules"
+        for path in (old / "a", old / "shared", new / "a"):
+            path.mkdir(parents=True)
+        (old / "shared/index.js").write_bytes(b"module.exports = 42")
+        (new / "a/index.js").write_bytes(b"module.exports = require('shared')")
+        (modules / "a").symlink_to(old / "a", target_is_directory=True)
+        plan = {
+            "existing": {"cli": ["apps/cli"], "shared": ["apps/cli", "a", "shared"]},
+            "locations": {"a@2": ".dsh-deps/new/node_modules/a"},
+            "links": [["cli", "a", "a@2"], ["a@2", "shared", "shared"]],
+        }
+        (self.root / ".dsh-deps/plan.json").write_bytes(json.dumps(plan).encode())
+        installer = self.root / ".dsh-deps/link.cjs"
+        shutil.copyfile(Path(__file__).with_name("link.cjs"), installer)
+        subprocess.run(["node", installer], check=True)
+        subprocess.run(["node", "-e", "require('node:assert').strictEqual(require('a'), 42)"],
+                       cwd=self.root / "apps/cli", check=True)
 
     def test_build_in_isolation(self):
         source = self.root / "src/apps/web/src/main.ts"
@@ -138,6 +248,7 @@ class PackageTest(unittest.TestCase):
         self.assertIn(b"COPY workbench/", full["postgres/Dockerfile.user"])
         self.assertIn(b"RUN node /opt/dsh/pg/install-provider.mjs", full["postgres/Dockerfile.user"])
         self.assertNotIn(b"repair-preview.cjs /opt/platform-src", full["postgres/Dockerfile.user"])
+        self.assertEqual(collect("src/pnpm-lock.yaml"), full)
 
 
 if __name__ == "__main__":
