@@ -10,10 +10,10 @@
     { "path": "../../../vendor/cordis" },
     { "path": "../connection/tsconfig.client.json" },
     { "path": "../locale/tsconfig.client.json" },
-    { "path": "../ui-plugin-manager" },
+    { "path": "../ui-plugin-manager/tsconfig.client.json" },
     { "path": "../ui-renderer" },
     { "path": "../ui-session" },
-    { "path": "../ui-settings" },
+    { "path": "../ui-settings/tsconfig.client.json" },
     { "path": "../ui-sidebar-right" },
     { "path": "../ui-slots" }
   ]

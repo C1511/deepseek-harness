@@ -1,4 +1,5 @@
 """Build workbench runtime files on the release machine, never on the offline site."""
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -10,6 +11,59 @@ ROOT = Path(__file__).resolve().parents[3]
 # This branch's first PG release has the same src tree as 60e47e90ed (minus a zip).
 # Each upgrade builds on the pinned base images, so deltas must be cumulative.
 BASE = "dec6e7bdf767a6eb3297ab2cc7ed668c24a8ed81"
+
+
+# Only the reviewed Chromium migration is supported. Ignore an optional
+# BuildKit syntax directive on line one (the offline image uses its own recipe).
+BROWSER_DOCKERFILE = "src/deploy/4090-migration/Dockerfile"
+BROWSER_PROFILE = "src/deploy/4090-migration/seed/profiles-web-cordis.patch.yml"
+BROWSER_FILES = {BROWSER_DOCKERFILE, BROWSER_PROFILE}
+CHROMIUM_SUMS = "fe0537b5dd6f92cc3d7545e150065c607a365028ef4ff2dc9309819a33c4b136"
+
+
+def browser_changes(changed):
+    if not BROWSER_FILES.intersection(changed):
+        return False
+    required = BROWSER_FILES | {"src/packages/client/browser/package.json", "src/pnpm-lock.yaml",
+                                "src/packages/bundle/web-app/cordis.patch.yml",
+                                "src/packages/bundle/web-app/package.json"}
+    if not required.issubset(changed):
+        raise ValueError(f"浏览器部署改动不完整，请检查 {sorted(required - changed)}")
+    docker = (ROOT / BROWSER_DOCKERFILE).read_text(encoding="utf-8-sig")
+    docker = docker.removeprefix("# syntax=docker/dockerfile:1\n")
+    profile = (ROOT / BROWSER_PROFILE).read_text(encoding="utf-8")
+    if (hashlib.sha256(docker.encode()).hexdigest() !=
+            "6280dbf614ef11ac3a3fba5362937140dbb17c1287912f4450144f87d96f7fd8" or
+            hashlib.sha256(profile.encode()).hexdigest() !=
+            "acc5a9574b16fcfb1840c779c6a0298e6ba3294a0897953049a8fe938b2a7709"):
+        raise ValueError("浏览器部署文件存在未适配的改动，请核对 Dockerfile 和 profiles-web-cordis.patch.yml。")
+    return True
+
+
+def add_chromium(files):
+    folder = ROOT / ".dsh-build/chromium-bookworm-amd64"
+    manifest = (folder / "SHA256SUMS").read_bytes()
+    if hashlib.sha256(manifest).hexdigest() != CHROMIUM_SUMS:
+        raise ValueError("Chromium 离线依赖清单与固定版本不符。")
+    for line in manifest.decode("ascii").splitlines():
+        expected, name = line.split("  ", 1)
+        data = (folder / name).read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError(f"Chromium 离线依赖校验失败：{name}")
+        files["chromium/" + name] = data
+    files["chromium/profile-base.yml"] = (ROOT / BROWSER_PROFILE).read_bytes().replace(b"\r\n", b"\n")
+    recipe = files["postgres/Dockerfile.user"]
+    install = b"""USER root
+COPY chromium/ /tmp/dsh-chromium/
+RUN cd /tmp/dsh-chromium && \\
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/dsh-chromium/*.deb && \\
+    install -D -m 644 profile-base.yml /opt/dsh/profile-base.yml && \\
+    cd / && rm -rf /tmp/dsh-chromium && /usr/bin/chromium --version
+ENV DSH_BROWSER_EXECUTABLE=/usr/bin/chromium
+"""
+    if recipe.count(b"USER root\n") != 1:
+        raise ValueError("请核对工作台用户镜像的 Chromium 安装位置。")
+    files["postgres/Dockerfile.user"] = recipe.replace(b"USER root\n", install, 1)
 
 
 def git(*args):
@@ -37,6 +91,8 @@ def changes():
     changed = paths("diff", "-z", "--name-only", "--no-renames", BASE, "--", *scope)
     unsupported = {name for name in changed if name == "multi-user/postgres/schema.sql"
                    or name.startswith(("src/native/", "src/deploy/"))}
+    if browser_changes(changed):
+        unsupported -= BROWSER_FILES
     if unsupported:
         raise ValueError(f"原生代码、部署或数据库结构变化需要单独适配：{sorted(unsupported)[:5]}")
     return changed
@@ -55,6 +111,9 @@ def build(files, changed, commit):
     runtime = runtime_changes(changed)
     if not runtime:
         return
+    browser = browser_changes(changed)
+    if browser:
+        add_chromium(files)
     pnpm = shutil.which("pnpm")
     if not pnpm:
         raise ValueError("工作台有变化，请安装 Node.js 和 pnpm 后重试。")
@@ -74,8 +133,21 @@ def build(files, changed, commit):
         subprocess.run([pnpm, "install", "--frozen-lockfile", "--prefer-offline"], cwd=root, env=env, check=True)
         subprocess.run([pnpm, "run", "build:artifacts", "--serial"], cwd=root, env=env, check=True)
         collect(files, root, runtime)
+        if browser:
+            for name in ("packages/bundle/web-app/cordis.patch.yml", "packages/bundle/web-app/package.json",
+                         "packages/client/browser/icon.svg", "packages/client/browser/LICENSE"):
+                files["workbench/" + name] = (root / name).read_bytes()
+            for artifact in ("index.js", "client.js"):
+                if not files.get("workbench/packages/client/browser/lib/" + artifact):
+                    raise ValueError(f"缺少浏览器构建产物：{artifact}")
         if "pnpm-lock.yaml" in runtime:
             runtime_deps.workbench(files, root, git("show", BASE + ":src/pnpm-lock.yaml").encode(), pnpm)
+        if browser:
+            # Fail the offline build immediately if the new plugin cannot load.
+            files["postgres/Dockerfile.user"] += (
+                b'\nRUN cd /opt/platform-src/packages/bundle/web-app && '
+                b'node --input-type=module -e "await import(\'@deepseek-ai/dsh-client-browser\')"\n'
+            )
 
 
 def collect(files, root, runtime):

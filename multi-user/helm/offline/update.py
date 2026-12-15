@@ -142,7 +142,7 @@ def build(role, plan, temp):
     for line in Path("SHA256SUMS").read_text().splitlines():
         name = line.split("  ", 1)[1]
         if name.startswith(("portal/", "driver/", "scripts/", "docker/", "postgres/")) or (
-                role == "user" and name.startswith("workbench/")):
+                role == "user" and name.startswith(("workbench/", "chromium/"))):
             dest = context / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(name, dest)
