@@ -1,6 +1,6 @@
-/** Sidebar glyphs of the five platform-hub panels; the sidebar owns the row and label. */
+/** Sidebar glyphs of the platform-hub panels; the sidebar owns the row and label. */
 import {
-  IconAgentPresetOutlineRegular, IconApiOutlineRegular, IconDatabaseOutlineRegular, IconGaugeOutlineRegular,
+  IconAgentPresetOutlineRegular, IconApiOutlineRegular, IconDatabaseOutlineRegular, IconDeliverDocRegular, IconGaugeOutlineRegular,
   IconSkillOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -49,4 +49,13 @@ export function AgentCenterIcon({ size }: PropsRuntime<'sidebar.panellist'>) {
  */
 export function KnowledgeBaseIcon({ size }: PropsRuntime<'sidebar.panellist'>) {
   return <IconDatabaseOutlineRegular size={size} />
+}
+
+/**
+ * Render the legal-report agent glyph.
+ * @param props - the sidebar's icon share.
+ * @returns the document icon.
+ */
+export function LegalReportIcon({ size }: PropsRuntime<'sidebar.panellist'>) {
+  return <IconDeliverDocRegular size={size} />
 }

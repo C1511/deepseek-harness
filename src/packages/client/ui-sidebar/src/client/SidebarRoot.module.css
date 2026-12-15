@@ -657,6 +657,27 @@
   background: transparent;
 }
 
+.panelEntryNested {
+  margin-left: 18px;
+}
+
+.panelEntryNested .panelRow {
+  min-height: 30px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.panelChevron {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  color: var(--dsw-alias-label-caption);
+  transition: transform 150ms ease;
+}
+
+.panelChevronExpanded {
+  transform: rotate(180deg);
+}
+
 .panelEntryActive,
 .panelEntry:has(:focus-visible) {
   background-color: var(--dsw-alias-interactive-bg-hover);

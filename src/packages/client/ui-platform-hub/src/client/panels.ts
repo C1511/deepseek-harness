@@ -11,3 +11,5 @@ export const SKILLS_PANEL = 'skills-center' as MainPanelId
 export const AGENTS_PANEL = 'agents-center' as MainPanelId
 /** The police knowledge-base entry page. */
 export const KNOWLEDGE_PANEL = 'police-knowledge' as MainPanelId
+/** The simulated legal-report agent workbench. */
+export const LEGAL_REPORT_PANEL = 'legal-report-agent' as MainPanelId

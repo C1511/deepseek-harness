@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-platform-hub",
-  "description": "平台左栏分区插件：工作台、MCP 中心、Skills 中心、智能体中心、警用知识库",
+  "description": "平台左栏分区插件：工作台、MCP 中心、Skills 中心、智能体中心、警用知识库、法制报告智能体",
   "version": "0.2.2-rc.4",
   "publishConfig": {
     "access": "public"
@@ -76,6 +76,8 @@
     "@deepseek-ai/dsh-client-ui-workspace": "workspace:*",
     "@deepseek-ai/dsh-util-workspace-path": "workspace:*",
     "clsx": "^2.1.1",
+    "docx": "^9.16.2",
+    "lucide-react": "^0.546.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
   }
