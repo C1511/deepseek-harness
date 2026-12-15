@@ -5,9 +5,12 @@ const { join } = require('node:path')
 const { Script } = require('node:vm')
 
 const directory = process.argv[2]
+// The release machine can rebuild the two consumers from newer source.
+// The offline Dockerfile always checks all three original image hashes.
+const rebuilt = process.argv[3] === '--rebuilt'
 function readArtifact(name, sha256) {
   const bytes = readFileSync(join(directory, name))
-  if (createHash('sha256').update(bytes).digest('hex') !== sha256) {
+  if (sha256 && createHash('sha256').update(bytes).digest('hex') !== sha256) {
     throw new Error('Unexpected preview build: ' + name)
   }
   return bytes.toString('utf8')
@@ -23,7 +26,8 @@ const hashes = {
 }
 
 for (const [name, hash] of Object.entries(hashes)) {
-  const original = readArtifact(name, hash)
+  const original = readArtifact(name, rebuilt ? undefined : hash)
+  if (rebuilt && !original.includes(request)) continue
   if (original.split(request).length !== 2 || original.split(end).length !== 2) {
     throw new Error('Unexpected factory structure: ' + name)
   }

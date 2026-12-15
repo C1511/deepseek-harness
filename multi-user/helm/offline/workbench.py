@@ -1,0 +1,125 @@
+"""Build workbench runtime files on the release machine, never on the offline site."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[3]
+# This branch's first PG release has the same src tree as 60e47e90ed (minus a zip).
+# Each upgrade builds on the pinned base images, so deltas must be cumulative.
+BASE = "dec6e7bdf767a6eb3297ab2cc7ed668c24a8ed81"
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT).decode("utf-8")
+
+
+def paths(*args):
+    return set(git(*args).split("\0")) - {""}
+
+
+def changes():
+    scope = ["src", "multi-user/portal/src", "multi-user/portal/assets", "multi-user/portal/package.json",
+             "multi-user/postgres", "multi-user/helm/dsh", "multi-user/scripts/userctl.mjs",
+             "multi-user/helm/offline/update.py", "multi-user/helm/offline/update.sh",
+             "multi-user/helm/offline/backup-pg.sh", "multi-user/helm/offline/UPDATE.md",
+             "multi-user/helm/preserve-homes.py", "multi-user/helm/site-config.py",
+             "multi-user/docker/preview-fix/repair-preview.cjs"]
+    unknown = paths("ls-files", "-z", "--others", "--exclude-standard", "--", *scope)
+    if unknown:
+        raise ValueError(f"发现未跟踪文件，请先 git add 需要发布的文件或移走无关文件：{sorted(unknown)[:5]}")
+    if git("ls-files", "-u", "--", *scope):
+        raise ValueError("请先解决 Git 合并冲突。")
+    if subprocess.run(["git", "cat-file", "-e", BASE + "^{commit}"], cwd=ROOT).returncode:
+        raise ValueError(f"缺少发布基线 {BASE}，请使用包含该提交的完整 Git 仓库。")
+    changed = paths("diff", "-z", "--name-only", "--no-renames", BASE, "--", *scope)
+    unsupported = changed & {"multi-user/postgres/schema.sql", "src/pnpm-lock.yaml", "src/pnpm-workspace.yaml"}
+    unsupported.update(name for name in changed if name.startswith(("src/native/", "src/patches/", "src/deploy/"))
+                       or name.startswith("src/") and name.endswith("/package.json"))
+    if unsupported:
+        raise ValueError(f"依赖、包定义、原生代码、部署或数据库结构变化需要单独适配：{sorted(unsupported)[:5]}")
+    return changed
+
+
+def runtime_changes(changed):
+    return {name[4:] for name in changed if name.startswith((
+        "src/packages/", "src/vendor/", "src/apps/cli/", "src/apps/web/", "src/scripts/",
+        "src/tsconfig", "src/tsdown.")) and "/tests/" not in name and (
+            not name.endswith(".md") or "/assets/" in name)}
+
+
+def build(files, changed, commit):
+    runtime = runtime_changes(changed)
+    if not runtime:
+        return
+    pnpm = shutil.which("pnpm")
+    if not pnpm:
+        raise ValueError("工作台有变化，请安装 Node.js 和 pnpm 后重试。")
+    print(f"工作台有 {len(runtime)} 项变化，正在临时目录构建 gov 版…", flush=True)
+    with tempfile.TemporaryDirectory(prefix="dsh-") as folder:
+        root = Path(folder)
+        for name in paths("ls-files", "-z", "--", "src"):
+            source = ROOT / name
+            if not source.exists():  # tracked deletion
+                continue
+            if source.is_symlink() or not source.is_file() or source.resolve() != source:
+                raise ValueError(f"不支持链接或子模块：{name}")
+            dest = root / name[4:]
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(source, dest)
+        env = dict(os.environ, CI="true", DSH_CLIENT_COMMIT_HASH=commit, DSH_BUILD_CLIENT_PROFILE="gov")
+        subprocess.run([pnpm, "install", "--frozen-lockfile", "--prefer-offline"], cwd=root, env=env, check=True)
+        subprocess.run([pnpm, "run", "build:artifacts", "--serial"], cwd=root, env=env, check=True)
+        collect(files, root, runtime)
+
+
+def collect(files, root, runtime):
+    # Client packages can be inlined into other bundles. Ship their whole compiled
+    # output together, excluding build caches, source maps and native dependencies.
+    web_only = all(p.startswith("apps/web/") for p in runtime)
+    dirs = [root / "apps/web/dist"]
+    if not web_only:
+        preview = root / "packages/client/ui-sidebar-documentpreview/lib"
+        if (preview / "client.defineProperty.js").is_file():
+            subprocess.run(["node", ROOT / "multi-user/docker/preview-fix/repair-preview.cjs",
+                            preview, "--rebuilt"], check=True)
+        for pattern in ("packages/*/*/lib", "vendor/*/lib", "apps/cli/lib"):
+            dirs.extend(root.glob(pattern))
+    overlay = {}
+    for folder in dirs:
+        for path in folder.rglob("*"):
+            if path.is_symlink():
+                raise ValueError(f"构建产物不能包含链接：{path}")
+            if not path.is_file() or path.name.endswith((".map", ".tsbuildinfo", ".d.ts")):
+                continue
+            overlay[path.relative_to(root).as_posix()] = path.read_bytes()
+    for name in runtime:
+        if ("/locale/" in name or "/assets/" in name) and "/src/" not in name and not name.startswith("apps/web/"):
+            if not (root / name).is_file():
+                raise ValueError(f"删除独立资源需要同步调整镜像：{name}")
+            overlay[name] = (root / name).read_bytes()
+    required = ["apps/web/dist/index.html"]
+    if not web_only:
+        required += ["packages/session/session-persistence-jsonl/lib/index.js",
+                     "packages/client/ui-sidebar-documentpreview/lib/client.js", "apps/cli/lib/bin.js"]
+    for name in required:
+        if not overlay.get(name):
+            raise ValueError(f"工作台构建缺少产物：{name}")
+    recipe = files["postgres/Dockerfile.user"]
+    if b"USER root\n" not in recipe:
+        raise ValueError("请检查工作台 Dockerfile 的构建顺序。")
+    recipe = recipe.replace(b"USER root\n", b"USER root\nRUN rm -rf /opt/platform-src/apps/web/dist\n"
+                            b"COPY workbench/ /opt/platform-src/\n", 1)
+    if not web_only:
+        # The legacy repair checks exact hashes of the original Chrome 75 bundles.
+        # Fresh builds must not contain the broken cross-factory import.
+        for name, data in overlay.items():
+            if "/ui-sidebar-documentpreview/lib/client" in name and b'require("./client.defineProperty.js")' in data:
+                raise ValueError(f"新构建仍含旧预览模块引用，请修复后重试：{name}")
+        repair = b" && \\\n    node /opt/dsh/pg/repair-preview.cjs /opt/platform-src/packages/client/ui-sidebar-documentpreview/lib"
+        if repair not in recipe:
+            raise ValueError("请检查工作台 Dockerfile 的预览修复步骤。")
+        recipe = recipe.replace(repair, b"")
+    files["postgres/Dockerfile.user"] = recipe
+    files.update({"workbench/" + name: data for name, data in overlay.items()})

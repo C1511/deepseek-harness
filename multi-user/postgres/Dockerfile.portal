@@ -1,6 +1,7 @@
 FROM dsh-portal:k8s-v5
 COPY portal/package.json /app/package.json
+RUN rm -rf /app/src
 COPY portal/src/ /app/src/
-COPY portal/assets/profile-base.yml /app/assets/profile-base.yml
+COPY portal/assets/ /app/assets/
 COPY scripts/userctl.mjs /app/scripts/userctl.mjs
 COPY driver/ /app/node_modules/postgres/
