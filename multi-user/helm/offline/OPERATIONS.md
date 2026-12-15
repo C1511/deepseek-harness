@@ -154,26 +154,40 @@ sudo kubectl -n "$NS" rollout status "deployment/$REL-portal" --timeout=10m
 | 部署维护 | `helm/dsh/templates/`、`postgres/Dockerfile.*`、`helm/offline/` | Chart 差异、备份边界、构建依赖、脚本和故障演练 |
 | 发布及验收 | 本手册第 1 至 5 节 | 固定源码提交、复核摘要、维护窗口、验收结果和回退决定 |
 
-### 从源码重建交付物
+### 一键生成增量包
 
-在 Linux 开发或构建机的仓库根目录运行。准备 Python 3、PyYAML、rsync、Node.js 22+ 和 Helm 3。冒烟测试需本机 32100、32101 及测试工作台端口空闲。把上次可信发布的单文件脚本和校验文件放入独立目录。不要将内网配置、备份或镜像凭据提交到仓库。
+1. 构建机准备 Git、Python 3.9+ 和包含 `dec6e7bdf7` 的完整仓库。首次使用时将上次可信的 `dsh-update-60e47e90ed.sh` 放在仓库根目录的 `.dsh-build/`。已有原始驱动包或本机已有 `release/dsh-*/` 交付目录时可直接复用。内网配置、备份和凭据请留在部署机。
+2. 拉取并检查同事的改动。脚本读取当前工作树，包含已跟踪文件尚未提交的修改和删除。新文件先用 `git add 文件路径` 纳入版本管理。发布范围内有未跟踪文件时会提示并停止。
+3. 在仓库根目录运行 `bash ./make-update.sh`，也可以在 Windows 双击 **make-update.cmd**。两个入口都支持 `--source` 和 `--dest`，相对路径以仓库根目录为准。打包机不会连接集群或执行部署。
+4. 打开输出的 `release/dsh-<应用版本>-<交付摘要>/`。用 `release.json` 核对提交、工作树状态、与基线的文件差异、工作台产物数量和脚本摘要。重复生成相同交付物会复用该目录。按第 1 节交付并预检，手工解压版 `.tar.gz` 和单文件脚本任选一种执行。
+
+增量包基于固定的离线基础镜像，包含自首版 PostgreSQL 发布以来的累计应用更新。门户代码目录会整目录替换，未变的登录视频等资源沿用基础镜像。仅门户变化时无需编译工作台。
+
+工作台的 `src/apps/web`、`src/apps/cli`、`src/packages`、`src/vendor` 或构建代码变化时，构建机还需要 Node.js 24.9+、pnpm 11.28.5 和本地依赖缓存或可用的依赖源。脚本在临时目录按锁文件安装并串行构建 gov 版。仅 Web 变化时附带 Web 静态产物。公共模块可能被其他包内联，因此模块变化时一起交付编译后的运行库和 Web 产物。内网服务器仍使用离线 Docker 构建。安装或编译失败时不发布新包。
+
+此流程仅面向第 2 节的部署环境。依赖清单、原生代码、部署脚本或数据库结构发生不兼容变化时需要单独适配。桌面端、独立 Docker 部署和数据库迁移不在此包范围内。
+
+### 发布前测试和指定交付目录
+
+以下测试在 Linux 构建机运行，另需 PyYAML、rsync、Node.js 和 Helm 3。冒烟测试需本机 32100、32101 及测试工作台端口空闲。
 
 ```bash
 git status --short
 git rev-parse HEAD
+python3 -B multi-user/helm/offline/test_package_update.py
 node --test multi-user/portal/test/persistence.mjs
 node multi-user/portal/test/smoke.mjs
 python3 -B multi-user/postgres/test-migration.py
 helm lint multi-user/helm/dsh -f multi-user/helm/values-kxy.yaml
 ```
 
-测试通过后再打包。记录实际提交和任何未提交差异。打包器读取当前工作树中的白名单文件，新增模块、资源或依赖时同步核对 `package-update.py` 和 Dockerfile。示例配置仅用于本地渲染测试。
+测试通过后如需指定上一版路径和独立输出目录，可执行下列命令。示例配置仅用于本地渲染测试。
 
 ```bash
 read -rp '上一版可信交付目录 ' PREV
 OUT=$(mktemp -d)
 (cd "$PREV" && sha256sum -c dsh-update-60e47e90ed.sh.sha256) &&
-python3 multi-user/helm/offline/package-update.py \
+bash ./make-update.sh \
   --source "$PREV/dsh-update-60e47e90ed.sh" --dest "$OUT" &&
 (cd "$OUT" && sha256sum -c dsh-update-60e47e90ed.sh.sha256 verify-events.py.sha256 &&
  bash dsh-update-60e47e90ed.sh --version &&

@@ -128,7 +128,8 @@ def build(role, plan, temp):
     tag, pg = plan
     dockerfile = "postgres/Dockerfile." + role
     recipe = Path(dockerfile).read_text().split("\n", 1)[1]
-    if pg and role == "user":
+    # A rebuilt workbench replaces the patched provider even on the old PG image.
+    if pg and role == "user" and not Path("workbench/packages/session/session-persistence-jsonl/lib/index.js").is_file():
         recipe = recipe.replace("node /opt/dsh/pg/install-provider.mjs && \\\n    ", "")
         require("install-provider.mjs" not in recipe, "旧 PG 镜像不能重复安装会话驱动。")
     data = ("FROM " + tag + "\n" + recipe).encode()
@@ -136,7 +137,8 @@ def build(role, plan, temp):
     context = Path(temp) / role
     for line in Path("SHA256SUMS").read_text().splitlines():
         name = line.split("  ", 1)[1]
-        if name.startswith(("portal/", "driver/", "scripts/", "docker/", "postgres/")):
+        if name.startswith(("portal/", "driver/", "scripts/", "docker/", "postgres/")) or (
+                role == "user" and name.startswith("workbench/")):
             dest = context / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(name, dest)

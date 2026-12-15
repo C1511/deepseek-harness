@@ -1,0 +1,144 @@
+"""Exercise the offline packager in a throwaway Git repository without Docker."""
+import base64
+import importlib
+import io
+import json
+from pathlib import Path
+import shutil
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import workbench
+
+pack = importlib.import_module("package-update")
+
+
+class PackageTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        app = self.root / "multi-user"
+        for folder in ("helm/dsh", "portal/src"):
+            shutil.copytree(pack.APP / folder, app / folder)
+        for name in ("portal/package.json", "portal/assets/profile-base.yml", "scripts/userctl.mjs",
+                     "postgres/schema.sql", "postgres/install-provider.mjs", "postgres/session.mjs",
+                     "postgres/Dockerfile.portal", "postgres/Dockerfile.user", "docker/preview-fix/repair-preview.cjs",
+                     "helm/site-config.py", "helm/preserve-homes.py", "helm/offline/backup-pg.sh",
+                     "helm/offline/update.py", "helm/offline/update.sh", "helm/offline/UPDATE.md",
+                     "helm/offline/one-click.sh.in", "helm/offline/OPERATIONS.md", "helm/offline/verify-events.py"):
+            (app / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(pack.APP / name, app / name)
+        self.portal = app / "portal"
+        self.source = self.root / "previous.tar.gz"
+        driver = {"driver/package.json": b'{"version":"3.4.7"}'}
+        with tarfile.open(self.source, "w:gz") as archive:
+            for name, data in driver.items():
+                member = tarfile.TarInfo("kit/" + name)
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+        for module, attributes in (
+            (pack, dict(APP=app, RELEASE=self.root / "release", BUILD=self.root / "build",
+                        DEPENDENCY_HASH=pack.digest(pack.checksums(driver)))),
+            (workbench, dict(ROOT=self.root, BASE="HEAD")),
+        ):
+            patches = patch.multiple(module, **attributes)
+            patches.start()
+            self.addCleanup(patches.stop)
+        workbench.git("init", "-q")
+        workbench.git("config", "core.autocrlf", "false")
+        workbench.git("add", "multi-user")
+        workbench.git("-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qm", "baseline")
+
+    def test_round_trip(self):
+        new = self.portal / "src/new.js"
+        new.write_bytes(b"export const feature = true\n")
+        with self.assertRaisesRegex(ValueError, "git add"):
+            workbench.changes()
+        asset = self.portal / "assets/new.png"
+        asset.write_bytes(b"\x00\r\n\xff")
+        (self.portal / "src/log.mjs").unlink()
+        workbench.git("add", "multi-user")
+        (self.root / "values-import.yml").write_bytes(b"private")
+        out = pack.publish(self.source)
+        script = out / (pack.NAME + ".sh")
+        info = json.loads((out / "release.json").read_bytes())
+        self.assertEqual(pack.digest(script.read_bytes()), info["script_sha256"])
+        body = script.read_bytes().split(b"<<'DSH_ARCHIVE'\n")[1].split(b"\nDSH_ARCHIVE\n")[0]
+        with tarfile.open(fileobj=io.BytesIO(base64.b64decode(body))) as archive:
+            files = {m.name.partition("/")[2]: archive.extractfile(m).read() for m in archive}
+        sums = files.pop("SHA256SUMS")
+        self.assertEqual(pack.checksums(files), sums)
+        self.assertEqual(pack.digest(sums)[:12], info["version"])
+        self.assertEqual(files["portal/src/new.js"], new.read_bytes())
+        self.assertEqual(files["portal/assets/new.png"], asset.read_bytes())
+        self.assertNotIn("portal/src/log.mjs", files)
+        self.assertNotIn("values-import.yml", files)
+        self.assertEqual(pack.find_source(), script)
+        self.assertEqual(pack.publish(script), out)
+        new.write_bytes(b"export const feature = false\n")
+        self.assertNotEqual(pack.publish(script), out)
+        with self.assertRaisesRegex(ValueError, "--dest"):
+            pack.publish(script, out)
+        self.assertEqual(pack.digest(script.read_bytes()), info["script_sha256"])
+
+    def test_reject_schema_and_driver_changes(self):
+        (self.root / "multi-user/postgres/schema.sql").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "schema.sql"):
+            workbench.changes()
+        with patch.object(pack, "DEPENDENCY_HASH", "wrong"), self.assertRaises(ValueError):
+            pack.dependencies(self.source)
+
+    def test_build_in_isolation(self):
+        source = self.root / "src/apps/web/src/main.ts"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"new feature")
+        workbench.git("add", "src")
+        changes = workbench.changes()
+        self.assertIn("src/apps/web/src/main.ts", changes)
+        files = {"postgres/Dockerfile.user": (pack.APP / "postgres/Dockerfile.user").read_bytes()}
+
+        def run(args, cwd, env, check):
+            self.assertTrue(check)
+            self.assertEqual(env["DSH_BUILD_CLIENT_PROFILE"], "gov")
+            self.assertNotEqual(cwd, self.root / "src")
+            self.assertEqual((cwd / "apps/web/src/main.ts").read_bytes(), source.read_bytes())
+            if "build:artifacts" in args:
+                output = cwd / "apps/web/dist/index.html"
+                output.parent.mkdir()
+                output.write_bytes(b"new site")
+
+        with patch.object(shutil, "which", return_value="pnpm"), patch.object(
+                workbench, "paths", return_value={"src/apps/web/src/main.ts"}), patch("subprocess.run", run):
+            workbench.build(files, changes, "abcdef0")
+        self.assertEqual(files["workbench/apps/web/dist/index.html"], b"new site")
+        self.assertFalse((self.root / "src/apps/web/dist").exists())
+
+    def test_workbench(self):
+        def collect(change):
+            files = {"postgres/Dockerfile.user": (pack.APP / "postgres/Dockerfile.user").read_bytes()}
+            workbench.collect(files, self.root, workbench.runtime_changes({change}))
+            return files
+
+        for name in ("apps/web/dist/index.html", "apps/web/dist/test.js.map", "apps/cli/lib/bin.js",
+                     "packages/session/session-persistence-jsonl/lib/index.js",
+                     "packages/client/ui-sidebar-documentpreview/lib/client.js"):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"content")
+        web = collect("src/apps/web/src/preview.ts")
+        self.assertIn("workbench/apps/web/dist/index.html", web)
+        self.assertNotIn("workbench/apps/web/dist/test.js.map", web)
+        self.assertNotIn("workbench/apps/cli/lib/bin.js", web)
+        self.assertIn(b"repair-preview.cjs /opt/platform-src", web["postgres/Dockerfile.user"])
+        full = collect("src/packages/client/example/src/index.ts")
+        self.assertIn("workbench/apps/cli/lib/bin.js", full)
+        self.assertIn(b"COPY workbench/", full["postgres/Dockerfile.user"])
+        self.assertIn(b"RUN node /opt/dsh/pg/install-provider.mjs", full["postgres/Dockerfile.user"])
+        self.assertNotIn(b"repair-preview.cjs /opt/platform-src", full["postgres/Dockerfile.user"])
+
+
+if __name__ == "__main__":
+    unittest.main()
