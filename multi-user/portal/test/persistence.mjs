@@ -54,7 +54,7 @@ test('old profiles gain file support once and retain overrides', () => {
   const { text } = migrateProfileText(legacy)
   assert.deepEqual(migrateProfileText(text), { text, changed: false })
   assert.equal(text.match(/workspace-controller/g).length, 1)
-  for (const value of ['/workspace/custom', 'keep this line', '/tmp', 'id: workspace-files', 'id: skill-office']) {
+  for (const value of ['/workspace/custom', 'keep this line', '/tmp', 'id: workspace-files', 'id: skill-office', 'id: dsh-browser', '--no-sandbox']) {
     assert.ok(text.includes(value), value)
   }
 })

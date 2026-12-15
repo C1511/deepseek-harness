@@ -7,6 +7,13 @@
   config:
     # 新建 Workspace 落在容器内 /workspace 下
     documentsDirectory: /workspace
+# 每个账号容器只运行一个 Chromium；侧栏镜像同时供智能体和用户操作。
+# 容器没有桌面且禁用 Linux capabilities，因此使用无头模式和独立用户容器边界。
+- id: dsh-browser
+  config:
+    headed: false
+    maxSessions: 1
+    chromiumArgs: [--no-sandbox, --disable-dev-shm-usage]
 - id: ui-settings-general
   name: "@deepseek-ai/dsh-client-ui-settings-general"
   config:
