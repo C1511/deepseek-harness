@@ -134,11 +134,26 @@ def locate(root, route):
     return package
 
 
+def include_workspace_peers(root, before, after):
+    # New plugins have no node_modules in the base image. pnpm records their
+    # local peer providers under devDependencies even when required at runtime.
+    for path in sorted(after["importers"].keys() - before["importers"].keys()):
+        if not path.startswith(("packages/", "vendor/")) or ".." in path.split("/") or "\\" in path:
+            continue
+        manifest = json.loads((root / path / "package.json").read_bytes())
+        item = after["importers"][path]
+        for name in manifest.get("peerDependencies", {}):
+            dep = item.get("devDependencies", {}).get(name, {})
+            if dep.get("version", "").startswith("link:"):
+                item.setdefault("dependencies", {}).setdefault(name, dep)
+
+
 def workbench(files, root, baseline, pnpm):
     # js-yaml is already installed by the frozen workspace build.
     parse = """const fs = require('node:fs'), yaml = require('js-yaml')
     process.stdout.write(JSON.stringify([0, 'pnpm-lock.yaml'].map(p => yaml.load(fs.readFileSync(p, 'utf8')))))"""
     before, after = json.loads(subprocess.check_output(["node", "-e", parse], cwd=root, input=baseline))
+    include_workspace_peers(root, before, after)
     additions, existing, links = plan(before, after)
     for path in sorted(after["importers"].keys() - before["importers"].keys()):
         if path.startswith(("packages/", "vendor/")) and path in existing:

@@ -97,6 +97,21 @@ docker exec dsh-u-1 node -e \
 
 ---
 
+---
+
+## 3.1 远程浏览器与人工接管
+
+1. 在右侧栏打开“远程浏览器”，确认显示 Chromium 画面；首次启动需要几秒。
+2. 让智能体“用浏览器打开 https://example.com 并读取标题”，确认对话调用 `browser_open`，侧栏与工具结果指向同一页面。
+3. 打开一个需要登录的测试站点，让智能体请求人工接管；侧栏应出现“智能体需要你接管浏览器”。
+4. 点击“接管浏览器”，完成登录后点击“完成并交还”。智能体应继续执行，且对话中不应出现输入的口令。
+5. 刷新工作台并重新打开页签，确认 `/u/testuser/api/dsh-browser/ws` 能穿过账号前缀重连，登录状态仍在。
+6. 执行 `docker exec dsh-u-1 test -d /var/lib/dsh/browser-profiles` 确认 Profile 落在账号 home；再检查 `docker exec dsh-u-1 /usr/bin/chromium --version`。
+7. 让智能体打开百度并截图，确认 `browser_screenshot` 结果包含工作区 PNG 的绝对路径，且文件能通过工作区文件树打开；侧栏中的中文应正常显示，不应是方框或乱码。
+8. 在 Linux 实例执行 `fc-list :lang=zh`，确认至少存在 Noto CJK 字体；若为空，说明离线 Chromium 清单缺少字体，不应继续发布该镜像。
+
+---
+
 ## 4. 会话保持与实例重启
 
 **刷新页面**：应直接回到工作台，不需要重新登录。

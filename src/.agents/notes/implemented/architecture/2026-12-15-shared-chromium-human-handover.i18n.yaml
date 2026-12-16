@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-15-shared-chromium-human-handover.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-15-shared-chromium-human-handover.md
+/agent-note-shared-chromium-human-handover:
+  en: 556db10afe9b9574
+  zh: ca5cdc23c609cf85
+/agent-note-shared-chromium-human-handover/problem:
+  en: 5279dee4ab7d2b0d
+  zh: 109c35a724b0c2d0
+/agent-note-shared-chromium-human-handover/decision:
+  en: bcc6ce7913c7e3a7
+  zh: 88b176ef119f395b
+/agent-note-shared-chromium-human-handover/verification:
+  en: 8193014716022452
+  zh: 0a0c5ee575dd0f2f
+/agent-note-shared-chromium-human-handover/alternatives-considered:
+  en: 05d1b54d2e2ce33c
+  zh: 663f4f407bbdae25
+/agent-note-shared-chromium-human-handover/consequences:
+  en: 13a663964d7d2543
+  zh: 370be81138185560

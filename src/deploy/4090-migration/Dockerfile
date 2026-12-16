@@ -48,7 +48,7 @@ FROM node:26.13.1-bookworm-slim AS runtime
 # 重建产物(patch 生效时)需要 TS/vite 工具链;插件含原生模块时需要编译工具链。
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates bash git curl jq ripgrep python3 python3-pip make g++ pkg-config procps openssh-client \
-      fonts-dejavu-core fonts-liberation fonts-noto-cjk \
+      fonts-dejavu-core fonts-liberation fonts-noto-cjk chromium \
     && rm -rf /var/lib/apt/lists/* \
     && pip3 install --no-cache-dir --break-system-packages python-docx python-pptx openpyxl \
     && npm install -g --silent pnpm@11.28.5
@@ -82,6 +82,7 @@ RUN pnpm config set store-dir /var/lib/dsh/pnpm-store --global \
  && pnpm store path
 ENV DSH_HOME=/var/lib/dsh \
     DSH_PORT=8082 \
+    DSH_BROWSER_EXECUTABLE=/usr/bin/chromium \
     DSH_TELEMETRY_DISABLED=1 \
     DSH_PRODUCT_TELEMETRY_DISABLED=true \
     DSH_PATCH_ENABLED=0 \

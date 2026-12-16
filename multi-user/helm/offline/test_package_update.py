@@ -96,6 +96,63 @@ class PackageTest(unittest.TestCase):
         with patch.object(pack, "DEPENDENCY_HASH", "wrong"), self.assertRaises(ValueError):
             pack.dependencies(self.source)
 
+    def test_chromium_artifacts_are_pinned(self):
+        # The manifest itself is pinned, then each individual package is checked.
+        folder = self.root / ".dsh-build/chromium-bookworm-amd64"
+        folder.mkdir(parents=True)
+        seed = self.root / workbench.BROWSER_PROFILE
+        seed.parent.mkdir(parents=True)
+        seed.write_bytes(b"- id: dsh-browser\n")
+        packages = {prefix + "1_amd64.deb": ("test " + prefix).encode()
+                    for prefix in workbench.CHROMIUM_REQUIRED_PACKAGES}
+        deb = folder / "chromium_1_amd64.deb"
+        for name, data in packages.items():
+            (folder / name).write_bytes(data)
+        manifest = pack.checksums(packages)
+        (folder / "SHA256SUMS").write_bytes(manifest)
+        recipe = {"postgres/Dockerfile.user": b"FROM local\nUSER root\nUSER 1000:1000\n"}
+        with self.assertRaisesRegex(ValueError, "清单"):
+            workbench.add_chromium(recipe.copy())
+        with patch.object(workbench, "CHROMIUM_SUMS", pack.digest(manifest)):
+            files = recipe.copy()
+            workbench.add_chromium(files)
+            self.assertEqual(files["chromium/" + deb.name], deb.read_bytes())
+            self.assertEqual(files["chromium/profile-base.yml"], seed.read_bytes())
+            self.assertIn(b"DSH_BROWSER_EXECUTABLE=/usr/bin/chromium", files["postgres/Dockerfile.user"])
+            self.assertTrue(files["postgres/Dockerfile.user"].endswith(b"USER 1000:1000\n"))
+            deb.write_bytes(b"modified")
+            with self.assertRaisesRegex(ValueError, "校验失败"):
+                workbench.add_chromium(recipe.copy())
+
+    def test_reject_unreviewed_browser_deployment(self):
+        self.assertFalse(workbench.browser_changes(set()))
+        with self.assertRaisesRegex(ValueError, "不完整"):
+            workbench.browser_changes({workbench.BROWSER_PROFILE})
+        for name in workbench.BROWSER_FILES:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"unrelated deployment changes")
+        entries = workbench.BROWSER_FILES | {"src/packages/client/browser/package.json", "src/pnpm-lock.yaml",
+                                             "src/packages/bundle/web-app/cordis.patch.yml",
+                                             "src/packages/bundle/web-app/package.json"}
+        with self.assertRaisesRegex(ValueError, "未适配"):
+            workbench.browser_changes(entries)
+
+    def test_chromium_requires_cjk_fonts(self):
+        folder = self.root / ".dsh-build/chromium-bookworm-amd64"
+        folder.mkdir(parents=True)
+        seed = self.root / workbench.BROWSER_PROFILE
+        seed.parent.mkdir(parents=True)
+        seed.write_bytes(b"- id: dsh-browser\n")
+        deb = folder / "chromium_1_amd64.deb"
+        deb.write_bytes(b"test chromium")
+        manifest = pack.checksums({deb.name: deb.read_bytes()})
+        (folder / "SHA256SUMS").write_bytes(manifest)
+        recipe = {"postgres/Dockerfile.user": b"FROM local\nUSER root\nUSER 1000:1000\n"}
+        with patch.object(workbench, "CHROMIUM_SUMS", pack.digest(manifest)), \
+                self.assertRaisesRegex(ValueError, "fonts-noto-cjk_"):
+            workbench.add_chromium(recipe)
+
     def test_dependency_changes_trigger_workbench_build(self):
         names = {"src/package.json", "src/packages/client/example/package.json", "src/pnpm-lock.yaml",
                  "src/pnpm-workspace.yaml", "src/patches/example.patch"}
@@ -139,6 +196,24 @@ class PackageTest(unittest.TestCase):
         self.assertNotIn("portal/runtime/postgres/package.json", files)
         self.assertIn(b"COPY portal/runtime/ /app/node_modules/", files["postgres/Dockerfile.portal"])
         self.assertEqual(files["portal/package.json"], manifest.read_bytes())
+
+    def test_new_plugin_links_local_peers_without_dev_tools(self):
+        plugin = "packages/client/browser"
+        peer = "@deepseek-ai/cordis"
+        folder = self.root / plugin
+        folder.mkdir(parents=True)
+        (folder / "package.json").write_text(json.dumps({"peerDependencies": {peer: "workspace:~"}}))
+        before = {"importers": {"vendor/cordis": {}}}
+        after = copy.deepcopy(before)
+        after["importers"][plugin] = {"devDependencies": {
+            peer: {"version": "link:../../../vendor/cordis"},
+            "test-only": {"version": "1.0.0"},
+        }}
+        runtime_deps.include_workspace_peers(self.root, before, after)
+        additions, existing, links = runtime_deps.plan(before, after)
+        self.assertFalse(additions)
+        self.assertEqual(existing["vendor/cordis"], ["vendor/cordis"])
+        self.assertEqual(links, [(plugin, peer, "vendor/cordis")])
 
     def test_runtime_delta(self):
         before = {

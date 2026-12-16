@@ -30,6 +30,16 @@ const EXTRA_BLOCKS = [
 `,
   },
   {
+    id: 'dsh-browser',
+    block: `
+- id: dsh-browser
+  config:
+    headed: false
+    maxSessions: 1
+    chromiumArgs: [--no-sandbox, --disable-dev-shm-usage]
+`,
+  },
+  {
     id: 'skill-office',
     block: `
 - id: skill-office

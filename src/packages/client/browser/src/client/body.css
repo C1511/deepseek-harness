@@ -1,0 +1,188 @@
+.dsh-browser-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.dsh-browser-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l3);
+}
+
+.dsh-browser-bar button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+}
+
+.dsh-browser-bar button:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-color: var(--dsw-alias-border-l3);
+}
+
+.dsh-browser-address {
+  flex: 1;
+  min-width: 0;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  padding: 4px 8px;
+}
+
+.dsh-browser-badge {
+  white-space: nowrap;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l3);
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dsh-browser-badge--human {
+  color: var(--dsw-alias-state-warn-label);
+  border-color: var(--dsw-alias-state-warn-primary);
+}
+
+.dsh-browser-badge--agent {
+  color: var(--dsw-alias-state-business-primary);
+  border-color: var(--dsw-alias-state-business-primary);
+}
+
+.dsh-browser-action {
+  white-space: nowrap;
+}
+
+.dsh-browser-request {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  background: var(--dsw-alias-state-warn-tertiary);
+  border-bottom: 1px solid var(--dsw-alias-state-warn-primary);
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.dsh-browser-notice {
+  padding: 6px 10px;
+  color: var(--dsw-alias-label-tertiary);
+  border-bottom: 1px solid var(--dsw-alias-border-l3);
+}
+
+.dsh-browser-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--dsw-static-neutral-bluish-1000);
+}
+
+.dsh-browser-canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  outline: none;
+  background: var(--dsw-static-neutral-1000);
+  cursor: default;
+}
+
+.dsh-browser-canvas:focus {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+.dsh-browser-status {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 4px 8px;
+  border-top: 1px solid var(--dsw-alias-border-l3);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.dsh-browser-status-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.dsh-browser-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 0;
+}
+
+.dsh-browser-settings-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dsh-browser-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dsh-browser-setting label,
+.dsh-browser-setting-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dsh-browser-setting input[type="number"] {
+  width: 8em;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  /* Use the theme's primary label color instead of inheriting plugin-page copy. */
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  padding: 3px 6px;
+}
+
+.dsh-browser-setting-help {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.dsh-browser-setting-changed {
+  color: var(--dsw-alias-state-business-primary);
+  font-weight: 400;
+}
+
+.dsh-browser-setting-reset {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  padding: 0;
+  text-decoration: underline;
+}
