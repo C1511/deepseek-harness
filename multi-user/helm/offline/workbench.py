@@ -18,7 +18,7 @@ BASE = "dec6e7bdf767a6eb3297ab2cc7ed668c24a8ed81"
 BROWSER_DOCKERFILE = "src/deploy/4090-migration/Dockerfile"
 BROWSER_PROFILE = "src/deploy/4090-migration/seed/profiles-web-cordis.patch.yml"
 BROWSER_FILES = {BROWSER_DOCKERFILE, BROWSER_PROFILE}
-CHROMIUM_SUMS = "fe0537b5dd6f92cc3d7545e150065c607a365028ef4ff2dc9309819a33c4b136"
+CHROMIUM_SUMS = "59975cb61be89f7c3b73226c358ca5d105d20dea22451e145d4611ef3819c8e6"
 CHROMIUM_REQUIRED_PACKAGES = (
     "chromium_", "fontconfig_", "fonts-dejavu-core_", "fonts-liberation_", "fonts-noto-cjk_",
 )
