@@ -96,6 +96,13 @@ class PackageTest(unittest.TestCase):
         with patch.object(pack, "DEPENDENCY_HASH", "wrong"), self.assertRaises(ValueError):
             pack.dependencies(self.source)
 
+    def chromium(self, packages):
+        """Publish the given Chromium packages as the reviewed manifest and return its digest."""
+        manifest = self.root / workbench.CHROMIUM_MANIFEST
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_bytes(pack.checksums(packages))
+        return pack.digest(manifest.read_bytes())
+
     def test_chromium_artifacts_are_pinned(self):
         # The manifest itself is pinned, then each individual package is checked.
         folder = self.root / ".dsh-build/chromium-bookworm-amd64"
@@ -108,21 +115,82 @@ class PackageTest(unittest.TestCase):
         deb = folder / "chromium_1_amd64.deb"
         for name, data in packages.items():
             (folder / name).write_bytes(data)
-        manifest = pack.checksums(packages)
-        (folder / "SHA256SUMS").write_bytes(manifest)
+        sums = self.chromium(packages)
         recipe = {"postgres/Dockerfile.user": b"FROM local\nUSER root\nUSER 1000:1000\n"}
         with self.assertRaisesRegex(ValueError, "清单"):
             workbench.add_chromium(recipe.copy())
-        with patch.object(workbench, "CHROMIUM_SUMS", pack.digest(manifest)):
+        with patch.object(workbench, "CHROMIUM_SUMS", sums):
             files = recipe.copy()
             workbench.add_chromium(files)
             self.assertEqual(files["chromium/" + deb.name], deb.read_bytes())
             self.assertEqual(files["chromium/profile-base.yml"], seed.read_bytes())
             self.assertIn(b"DSH_BROWSER_EXECUTABLE=/usr/bin/chromium", files["postgres/Dockerfile.user"])
             self.assertTrue(files["postgres/Dockerfile.user"].endswith(b"USER 1000:1000\n"))
+            # A damaged package that is present fails the build; it is never replaced.
             deb.write_bytes(b"modified")
-            with self.assertRaisesRegex(ValueError, "校验失败"):
+            with patch.object(workbench, "download_chromium") as download, \
+                    self.assertRaisesRegex(ValueError, "校验失败"):
                 workbench.add_chromium(recipe.copy())
+            download.assert_not_called()
+
+    def test_chromium_downloads_absent_packages(self):
+        # Only absent packages are requested by exact version, and are checked in a staging directory.
+        names = ["chromium_156.0.8078.149-1~deb12u1_amd64.deb", "fontconfig_2.14.1-4_amd64.deb",
+                 "fonts-dejavu-core_2.37-6_all.deb", "fonts-liberation_1%3a1.07.4-11_all.deb",
+                 "fonts-noto-cjk_1%3a20220127+repack1-1_all.deb"]
+        selectors = ["chromium=156.0.8078.149-1~deb12u1", "fontconfig=2.14.1-4", "fonts-dejavu-core=2.37-6",
+                     "fonts-liberation=1:1.07.4-11", "fonts-noto-cjk=1:20220127+repack1-1"]
+        packages = {name: ("test " + name).encode() for name in names}
+        folder = self.root / ".dsh-build/chromium-bookworm-amd64"
+        folder.mkdir(parents=True)
+        (folder / names[0]).write_bytes(packages[names[0]])
+        sums = self.chromium(packages)
+        seed = self.root / workbench.BROWSER_PROFILE
+        seed.parent.mkdir(parents=True)
+        seed.write_bytes(b"- id: dsh-browser\n")
+        recipe = {"postgres/Dockerfile.user": b"FROM local\nUSER root\nUSER 1000:1000\n"}
+        stage = folder.with_name(folder.name + ".download")
+        state = {"image": 1}
+        calls = []
+
+        def run(args, **options):
+            calls.append(args)
+            if args[:3] == ["docker", "image", "inspect"]:
+                return subprocess.CompletedProcess(args, state["image"])
+            self.assertEqual(options, {"check": True})
+            self.assertEqual(args[args.index("-v") + 1], f"{stage}:/out")
+            if state.get("exit"):
+                raise subprocess.CalledProcessError(args, state["exit"])
+            for selector in args[args.index("apt-get") + 1:]:
+                (stage / names[selectors.index(selector)]).write_bytes(
+                    state.get(selector, packages[names[selectors.index(selector)]]))
+            return subprocess.CompletedProcess(args, 0)
+
+        with patch.object(workbench, "CHROMIUM_SUMS", sums), \
+                patch.object(shutil, "which", return_value="docker"), patch("subprocess.run", run):
+            with self.assertRaisesRegex(ValueError, "固定基础镜像"):
+                workbench.add_chromium(recipe.copy())
+            state["image"] = 0
+            files = recipe.copy()
+            workbench.add_chromium(files)
+            self.assertEqual({name for name in files if name.startswith("chromium/")},
+                             {"chromium/" + name for name in names} | {"chromium/profile-base.yml"})
+            (folder / names[1]).unlink()
+            state["exit"] = 100
+            with self.assertRaisesRegex(ValueError, "无法下载"):
+                workbench.add_chromium(recipe.copy())
+            del state["exit"]
+            state[selectors[1]] = b"tampered"
+            with self.assertRaisesRegex(ValueError, "不符"):
+                workbench.add_chromium(recipe.copy())
+            self.assertEqual(sorted(path.name for path in folder.iterdir()), names[:1] + names[2:])
+        self.assertFalse(stage.exists())
+        command = calls[2]
+        self.assertEqual(command[:command.index(workbench.CHROMIUM_IMAGE)],
+                         ["docker", "run", "--rm", "--user", "root", "--entrypoint", "sh", "-v", f"{stage}:/out"])
+        self.assertEqual(command[command.index(workbench.CHROMIUM_IMAGE) + 1:],
+                         ["-c", 'apt-get update && cd /out && exec apt-get download "$@"',
+                          "apt-get", *selectors[1:]])
 
     def test_reject_unreviewed_browser_deployment(self):
         self.assertFalse(workbench.browser_changes(set()))
@@ -146,10 +214,9 @@ class PackageTest(unittest.TestCase):
         seed.write_bytes(b"- id: dsh-browser\n")
         deb = folder / "chromium_1_amd64.deb"
         deb.write_bytes(b"test chromium")
-        manifest = pack.checksums({deb.name: deb.read_bytes()})
-        (folder / "SHA256SUMS").write_bytes(manifest)
+        sums = self.chromium({deb.name: deb.read_bytes()})
         recipe = {"postgres/Dockerfile.user": b"FROM local\nUSER root\nUSER 1000:1000\n"}
-        with patch.object(workbench, "CHROMIUM_SUMS", pack.digest(manifest)), \
+        with patch.object(workbench, "CHROMIUM_SUMS", sums), \
                 self.assertRaisesRegex(ValueError, "fonts-noto-cjk_"):
             workbench.add_chromium(recipe)
 

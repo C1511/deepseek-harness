@@ -5,6 +5,7 @@
 /.dsh-build/*
 !/.dsh-build/dsh-update-*.sh
 !/.dsh-build/dsh-update-*.sh.sha256
+!/.dsh-build/chromium-bookworm-amd64.SHA256SUMS
 /*.bundle
 /*.bundle.sha256
 *.tar.*

@@ -191,7 +191,9 @@ sudo kubectl -n "$NS" rollout status "deployment/$REL-portal" --timeout=10m
 
 ### Chromium 浏览器和人工接管
 
-含浏览器的版本在构建机还需要 `.dsh-build/chromium-bookworm-amd64/` 中固定清单包含的 Debian 包和原始 `SHA256SUMS`。本次使用 Debian 12 amd64 的 Chromium 156.0.8078.149。清单必须同时包含 `fontconfig`、`fonts-noto-cjk`、`fonts-dejavu-core` 和 `fonts-liberation`，缺字体的镜像会在打包时直接失败。请从同版构建依赖归档恢复整个目录。打包脚本核对固定清单摘要和各包内容，仅接受已适配的两个部署文件，额外部署改动仍会中止打包。重新选择 Chromium 版本或补齐旧清单时，需在固定基础镜像上重新解析并下载依赖、审核清单、更新摘要并重新完成断网镜像测试。
+含浏览器的版本在构建机还需要 `.dsh-build/chromium-bookworm-amd64/` 中固定清单包含的 Debian 包。本次使用 Debian 12 amd64 的 Chromium 156.0.8078.149。固定清单 `.dsh-build/chromium-bookworm-amd64.SHA256SUMS` 随仓库分发，软件包不进 Git：目录缺少清单内的包时，打包脚本在固定基础镜像 `dsh-web:chrome75-layout-v7-k8s` 中用 apt 按名称和版本下载。首次打包因此要求构建机装有 Docker 和该镜像、能访问 Debian 12 软件源，并以 root 或 sudo 运行；软件包下载完成后以仓库所属用户打包即可。
+
+清单必须同时包含 `fontconfig`、`fonts-noto-cjk`、`fonts-dejavu-core` 和 `fonts-liberation`，缺字体的镜像会在打包时直接失败。打包脚本核对固定清单摘要和各包内容，仅接受已适配的两个部署文件，额外部署改动仍会中止打包。Debian 软件源只保留各包的当前版本，固定版本下架后无法再下载，此时从同版交付目录的 `dsh-update-60e47e90ed.tar.gz` 提取 `chromium/` 下的包放入该目录，或重新选择 Chromium 版本：在固定基础镜像上重新解析并下载依赖、审核清单、更新摘要并重新完成断网镜像测试。
 
 Linux x86_64 构建机可将匹配的 Node.js（含开发头文件）和 pnpm 放在 `.dsh-build/toolchain-linux-amd64/bin/`，入口优先使用这两个工具。请以仓库所属用户运行打包。部署机无需另行安装浏览器，更新包随工作台镜像安装 Chromium，构建时 Docker 禁止联网。
 

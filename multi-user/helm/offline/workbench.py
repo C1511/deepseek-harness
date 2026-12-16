@@ -22,6 +22,9 @@ CHROMIUM_SUMS = "59975cb61be89f7c3b73226c358ca5d105d20dea22451e145d4611ef3819c8e
 CHROMIUM_REQUIRED_PACKAGES = (
     "chromium_", "fontconfig_", "fonts-dejavu-core_", "fonts-liberation_", "fonts-noto-cjk_",
 )
+# The reviewed manifest is versioned; the packages it lists are downloaded when absent.
+CHROMIUM_MANIFEST = ".dsh-build/chromium-bookworm-amd64.SHA256SUMS"
+CHROMIUM_IMAGE = "dsh-web:chrome75-layout-v7-k8s"
 
 
 def browser_changes(changed):
@@ -43,19 +46,60 @@ def browser_changes(changed):
     return True
 
 
-def add_chromium(files):
-    folder = ROOT / ".dsh-build/chromium-bookworm-amd64"
-    manifest = (folder / "SHA256SUMS").read_bytes()
+def chromium_manifest():
+    """Return the reviewed Chromium packages as {package file: SHA-256}; fail unless the manifest is the pinned one."""
+    manifest = (ROOT / CHROMIUM_MANIFEST).read_bytes()
     if hashlib.sha256(manifest).hexdigest() != CHROMIUM_SUMS:
         raise ValueError("Chromium 离线依赖清单与固定版本不符。")
     lines = manifest.decode("ascii").splitlines()
-    names = {line.split("  ", 1)[1] for line in lines}
+    return {name: expected for expected, name in (line.split("  ", 1) for line in lines)}
+
+
+def download_chromium(packages):
+    """Fetch absent Chromium packages by exact version with apt in the pinned base image.
+
+    A first browser build on a machine needs Docker, that image and the Debian 12 repositories.
+    Each file is checked in a staging directory before it enters the dependency directory.
+    """
+    if not shutil.which("docker"):
+        raise ValueError("下载 Chromium 离线依赖需要 Docker，请以 root 或 sudo 运行首次打包。")
+    if subprocess.run(["docker", "image", "inspect", CHROMIUM_IMAGE], stdout=subprocess.DEVNULL).returncode:
+        raise ValueError(f"无法使用固定基础镜像 {CHROMIUM_IMAGE}，请确认打包用户有 Docker 权限且已导入该镜像。")
+    folder = ROOT / ".dsh-build/chromium-bookworm-amd64"
+    stage = folder.with_name(folder.name + ".download")
+    shutil.rmtree(stage, ignore_errors=True)
+    stage.mkdir(parents=True)
+    try:
+        selectors = [name.removesuffix(".deb").rsplit("_", 1)[0].replace("_", "=", 1).replace("%3a", ":")
+                     for name in packages]
+        try:
+            subprocess.run(["docker", "run", "--rm", "--user", "root", "--entrypoint", "sh", "-v", f"{stage}:/out",
+                            CHROMIUM_IMAGE, "-c", 'apt-get update && cd /out && exec apt-get download "$@"',
+                            "apt-get", *selectors], check=True)
+        except subprocess.CalledProcessError as error:
+            raise ValueError("无法下载固定版本的 Chromium 离线依赖，请核对构建机的 Debian 软件源；"
+                             "固定版本已下架时按运维手册处理。") from error
+        folder.mkdir(exist_ok=True)
+        for name, expected in packages.items():
+            data = (stage / name).read_bytes()
+            if hashlib.sha256(data).hexdigest() != expected:
+                raise ValueError(f"下载的 Chromium 离线依赖与固定清单不符：{name}")
+            (stage / name).replace(folder / name)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+def add_chromium(files):
+    folder = ROOT / ".dsh-build/chromium-bookworm-amd64"
+    packages = chromium_manifest()
     missing = [prefix for prefix in CHROMIUM_REQUIRED_PACKAGES
-               if not any(name.startswith(prefix) for name in names)]
+               if not any(name.startswith(prefix) for name in packages)]
     if missing:
         raise ValueError(f"Chromium 离线依赖缺少浏览器或中文字体软件包：{missing}")
-    for line in lines:
-        expected, name = line.split("  ", 1)
+    absent = {name: expected for name, expected in packages.items() if not (folder / name).is_file()}
+    if absent:
+        download_chromium(absent)
+    for name, expected in packages.items():
         data = (folder / name).read_bytes()
         if hashlib.sha256(data).hexdigest() != expected:
             raise ValueError(f"Chromium 离线依赖校验失败：{name}")
