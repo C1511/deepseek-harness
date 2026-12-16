@@ -18,11 +18,13 @@ The multi-user platform needed Agent browser automation and manual sign-in or ca
 
 **The account container is the isolation and persistence boundary.** Multi-user configuration permits one Chromium per account, uses the image's `/usr/bin/chromium`, and passes container-specific `--no-sandbox --disable-dev-shm-usage` switches through the repaired `chromiumArgs` path. The persistent Profile lives under `$DSH_HOME/browser-profiles`; account home lifecycle owns its retention and deletion. Chromium never starts during image build or Host startup.
 
+**Screenshots publish ordinary PNG files.** `browser_screenshot` resolves an optional destination against the Session's validated working directory, creates a unique PNG when omitted, and returns the absolute process path beside the existing attachment metadata. Chromium receives the UTF-8 `C.UTF-8` locale. Offline Chromium package validation rejects a manifest without fontconfig, Noto CJK, DejaVu, or Liberation fonts so a browser-only image cannot silently ship unreadable Chinese text.
+
 **Failed and reclaimed sessions are replaceable.** Disposal removes the exact cached entry and closes its viewers, so a failed launch or idle reclaim does not poison later tools. Host shutdown awaits browser disposal. Upstream's standalone debug Host is not part of the port.
 
 ## Verification
 
-The package has 27 focused tests covering lease exclusivity, coordinate mapping, address and Profile policy, request publication, cancellation, timeout, Agent/human races, and semantic theme tokens. Host and Client source faces were checked with TypeScript 6.0.3 against the repository's real source types. Lockfile importers, project references, and both platform Profile templates were parsed and checked programmatically. Portal migration tests pin idempotent addition of the browser row. Live Chromium and gateway checks are documented in `multi-user/deploy/TESTING.md`; this change deliberately did not build an image or start a service.
+The package has 31 focused tests covering lease exclusivity, coordinate mapping, address and Profile policy, request publication, cancellation, timeout, Agent/human races, workspace PNG publication, and semantic theme tokens. Host and Client source faces were checked with TypeScript 6.0.3 against the repository's real source types. Lockfile importers, project references, and both platform Profile templates were parsed and checked programmatically. Portal migration tests pin idempotent addition of the browser row. Offline package tests reject a Chromium manifest without Chinese fonts. Live Chromium and gateway checks are documented in `multi-user/deploy/TESTING.md`; this change deliberately did not build an image or start a service.
 
 ## Alternatives considered
 

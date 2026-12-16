@@ -103,9 +103,12 @@ class PackageTest(unittest.TestCase):
         seed = self.root / workbench.BROWSER_PROFILE
         seed.parent.mkdir(parents=True)
         seed.write_bytes(b"- id: dsh-browser\n")
+        packages = {prefix + "1_amd64.deb": ("test " + prefix).encode()
+                    for prefix in workbench.CHROMIUM_REQUIRED_PACKAGES}
         deb = folder / "chromium_1_amd64.deb"
-        deb.write_bytes(b"test chromium")
-        manifest = pack.checksums({deb.name: deb.read_bytes()})
+        for name, data in packages.items():
+            (folder / name).write_bytes(data)
+        manifest = pack.checksums(packages)
         (folder / "SHA256SUMS").write_bytes(manifest)
         recipe = {"postgres/Dockerfile.user": b"FROM local\nUSER root\nUSER 1000:1000\n"}
         with self.assertRaisesRegex(ValueError, "清单"):
@@ -134,6 +137,21 @@ class PackageTest(unittest.TestCase):
                                              "src/packages/bundle/web-app/package.json"}
         with self.assertRaisesRegex(ValueError, "未适配"):
             workbench.browser_changes(entries)
+
+    def test_chromium_requires_cjk_fonts(self):
+        folder = self.root / ".dsh-build/chromium-bookworm-amd64"
+        folder.mkdir(parents=True)
+        seed = self.root / workbench.BROWSER_PROFILE
+        seed.parent.mkdir(parents=True)
+        seed.write_bytes(b"- id: dsh-browser\n")
+        deb = folder / "chromium_1_amd64.deb"
+        deb.write_bytes(b"test chromium")
+        manifest = pack.checksums({deb.name: deb.read_bytes()})
+        (folder / "SHA256SUMS").write_bytes(manifest)
+        recipe = {"postgres/Dockerfile.user": b"FROM local\nUSER root\nUSER 1000:1000\n"}
+        with patch.object(workbench, "CHROMIUM_SUMS", pack.digest(manifest)), \
+                self.assertRaisesRegex(ValueError, "fonts-noto-cjk_"):
+            workbench.add_chromium(recipe)
 
     def test_dependency_changes_trigger_workbench_build(self):
         names = {"src/package.json", "src/packages/client/example/package.json", "src/pnpm-lock.yaml",

@@ -19,6 +19,9 @@ BROWSER_DOCKERFILE = "src/deploy/4090-migration/Dockerfile"
 BROWSER_PROFILE = "src/deploy/4090-migration/seed/profiles-web-cordis.patch.yml"
 BROWSER_FILES = {BROWSER_DOCKERFILE, BROWSER_PROFILE}
 CHROMIUM_SUMS = "fe0537b5dd6f92cc3d7545e150065c607a365028ef4ff2dc9309819a33c4b136"
+CHROMIUM_REQUIRED_PACKAGES = (
+    "chromium_", "fontconfig_", "fonts-dejavu-core_", "fonts-liberation_", "fonts-noto-cjk_",
+)
 
 
 def browser_changes(changed):
@@ -45,7 +48,13 @@ def add_chromium(files):
     manifest = (folder / "SHA256SUMS").read_bytes()
     if hashlib.sha256(manifest).hexdigest() != CHROMIUM_SUMS:
         raise ValueError("Chromium 离线依赖清单与固定版本不符。")
-    for line in manifest.decode("ascii").splitlines():
+    lines = manifest.decode("ascii").splitlines()
+    names = {line.split("  ", 1)[1] for line in lines}
+    missing = [prefix for prefix in CHROMIUM_REQUIRED_PACKAGES
+               if not any(name.startswith(prefix) for name in names)]
+    if missing:
+        raise ValueError(f"Chromium 离线依赖缺少浏览器或中文字体软件包：{missing}")
+    for line in lines:
         expected, name = line.split("  ", 1)
         data = (folder / name).read_bytes()
         if hashlib.sha256(data).hexdigest() != expected:

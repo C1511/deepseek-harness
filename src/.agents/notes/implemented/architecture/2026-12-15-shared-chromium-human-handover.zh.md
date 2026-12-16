@@ -18,11 +18,13 @@ Status: implemented
 
 **账号容器是隔离和持久化边界。** 多用户配置每账号只允许一个 Chromium，使用镜像中的 `/usr/bin/chromium`，并通过已修复的 `chromiumArgs` 链路传入容器专用的 `--no-sandbox --disable-dev-shm-usage`。持久 Profile 位于 `$DSH_HOME/browser-profiles`，其保留和删除由账号 home 生命周期负责。镜像构建和宿主启动时都不会启动 Chromium。
 
+**截图发布为普通 PNG 文件。** `browser_screenshot` 把可选目标路径解析到会话经过校验的当前工作目录，省略时创建唯一 PNG，并在现有附件元数据旁返回绝对执行路径。Chromium 使用 UTF-8 的 `C.UTF-8` locale。离线 Chromium 包校验会拒绝缺少 fontconfig、Noto CJK、DejaVu 或 Liberation 字体的清单，避免仅安装浏览器的镜像悄悄发布为中文不可读。
+
 **失败和被回收的会话可以替换。** dispose 会删除精确的缓存项并关闭其查看端，因此启动失败或空闲回收不会使后续工具永久失效。宿主关闭时会等待浏览器完成清理。上游独立调试宿主不属于移植范围。
 
 ## Verification
 
-本包有 27 项聚焦测试，覆盖租约互斥、坐标映射、地址和 Profile 策略、请求发布、取消、超时、智能体与人工竞态、语义主题令牌。Host 和 Client 源码面使用 TypeScript 6.0.3 配合仓库真实源码类型检查。锁文件 importer、项目引用和两份平台 Profile 模板均经过程序化解析核对。门户迁移测试固定了浏览器行的幂等补齐。真实 Chromium 和网关检查记录在 `multi-user/deploy/TESTING.md`；本次改动刻意没有构建镜像或启动服务。
+本包有 31 项聚焦测试，覆盖租约互斥、坐标映射、地址和 Profile 策略、请求发布、取消、超时、智能体与人工竞态、工作区 PNG 发布、语义主题令牌。Host 和 Client 源码面使用 TypeScript 6.0.3 配合仓库真实源码类型检查。锁文件 importer、项目引用和两份平台 Profile 模板均经过程序化解析核对。门户迁移测试固定了浏览器行的幂等补齐。离线包测试会拒绝缺少中文字体的 Chromium 清单。真实 Chromium 和网关检查记录在 `multi-user/deploy/TESTING.md`；本次改动刻意没有构建镜像或启动服务。
 
 ## Alternatives considered
 

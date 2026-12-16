@@ -19,6 +19,8 @@ kind: "package-reference"
 
 Web 应用中的 `dsh-browser` 行同时加载宿主端和客户端。打开右侧栏的 **远程浏览器**，或让智能体调用 `browser_open`。智能体可以导航、读取和快照页面、点击、输入、按键、操作表单、上传文件、等待、截图和管理标签页。
 
+`browser_screenshot` 会把 PNG 保存到会话当前工作目录，并返回绝对路径。可选的 `path` 指定该目录内的其他相对或绝对 PNG 路径；省略时生成唯一的 `browser-screenshot-<id>.png`。图片仍会通过现有附件服务保存。Chromium 固定使用 UTF-8 的 `C.UTF-8` locale，Linux 镜像包含 Noto CJK 以及 fontconfig、DejaVu、Liberation 字体回退链。
+
 - **接管浏览器** 把控制权交给用户，并拒绝智能体的浏览器工具。
 - **完成并交还** 结束正在等待的 `browser_request_human` 工具，把控制权还给智能体。
 - 智能体请求被取消时，用户继续持有控制权；请求超时时，控制权还给智能体。

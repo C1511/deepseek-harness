@@ -102,6 +102,10 @@ export async function launchBrowser(options: LaunchOptions): Promise<Launch> {
     env: {
       PATH: process.env.PATH,
       HOME: process.env.HOME ?? options.profileDir,
+      // A minimal Linux container may inherit no locale at all. Chromium's
+      // encoding fallback must be UTF-8 independently of the Host's locale.
+      LANG: 'C.UTF-8',
+      LC_ALL: 'C.UTF-8',
       ...(process.env.DISPLAY === undefined ? {} : { DISPLAY: process.env.DISPLAY }),
       ...(process.env.WAYLAND_DISPLAY === undefined ? {} : { WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY }),
       ...(process.env.XDG_RUNTIME_DIR === undefined ? {} : { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR }),

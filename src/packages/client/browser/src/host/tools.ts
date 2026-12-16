@@ -12,6 +12,9 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { normalizeAddress } from '../shared/protocol.ts'
 import type { BrowserSession } from './session.ts'
 import type { Log } from './log.ts'
+import { saveScreenshot } from './screenshot.ts'
+import type {} from '@deepseek-ai/dsh-fs'
+import type {} from '@deepseek-ai/dsh-working-directory'
 
 /** What the tool group needs from the Host plugin. */
 export interface ToolDeps {
@@ -392,26 +395,38 @@ ctx.tools.register(defineTool({
 
   ctx.tools.register(defineTool({
     name: 'browser_screenshot',
-    description: 'Capture the visible page in the side-panel browser as an image.',
-    parameters: {},
+    description: 'Capture the visible page in the side-panel browser, save it as a PNG in the current working directory, and return the absolute file path.',
+    parameters: {
+      path: { type: 'string', description: 'Relative or absolute PNG destination within the current working directory. Omit to create a uniquely named browser-screenshot file there' },
+    },
     output: {
       schema: {
         type: 'object',
-        properties: { mediaType: { type: 'string' }, bytes: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' }, url: { type: 'string' } },
+        properties: {
+          path: { type: 'string', required: true, description: 'Absolute path of the saved PNG file' },
+          mediaType: { type: 'string' }, bytes: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' }, url: { type: 'string' },
+        },
         additionalProperties: false,
       },
-      render: (_args, value) => [{ type: 'text', text: `captured ${value.width}×${value.height} PNG of ${value.url}` }],
+      render: (_args, value) => [{ type: 'text', text: `captured ${value.width}×${value.height} PNG of ${value.url}; saved to ${value.path}` }],
     },
-    async execute(_args, exec) {
+    async execute(args, exec) {
       const session = await claim(exec.agent, exec.signal)
       const active = view(session)
       const attachments = ctx.get('attachments')
       if (attachments === undefined) throw new Error('screenshots need the attachment service, which this composition does not mount')
+      if (exec.agent === undefined) throw new Error('browser_screenshot must run inside a Session')
+      const workingDirectory = ctx.get('workingDirectory')
+      const fs = ctx.get('fs')
+      if (workingDirectory === undefined || fs === undefined) {
+        throw new Error('saving a browser screenshot needs the working-directory and filesystem services')
+      }
       const png = await active.screenshot()
+      const path = await saveScreenshot({ workingDirectory, fs }, exec.agent, args.path, png, exec.signal)
       const limits = attachments.imageLimits
       if (!limits.mediaTypes.includes('image/png')) throw new Error('this deployment does not admit PNG images')
       const ref = await attachments.saveImage({ data: png, mediaType: 'image/png', name: 'browser-screenshot.png' })
-      return { mediaType: ref.mediaType, bytes: ref.bytes, width: ref.width, height: ref.height, url: active.currentUrl }
+      return { path, mediaType: ref.mediaType, bytes: ref.bytes, width: ref.width, height: ref.height, url: active.currentUrl }
     },
   }))
 

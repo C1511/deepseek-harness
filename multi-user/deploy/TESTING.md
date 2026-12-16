@@ -107,6 +107,8 @@ docker exec dsh-u-1 node -e \
 4. 点击“接管浏览器”，完成登录后点击“完成并交还”。智能体应继续执行，且对话中不应出现输入的口令。
 5. 刷新工作台并重新打开页签，确认 `/u/testuser/api/dsh-browser/ws` 能穿过账号前缀重连，登录状态仍在。
 6. 执行 `docker exec dsh-u-1 test -d /var/lib/dsh/browser-profiles` 确认 Profile 落在账号 home；再检查 `docker exec dsh-u-1 /usr/bin/chromium --version`。
+7. 让智能体打开百度并截图，确认 `browser_screenshot` 结果包含工作区 PNG 的绝对路径，且文件能通过工作区文件树打开；侧栏中的中文应正常显示，不应是方框或乱码。
+8. 在 Linux 实例执行 `fc-list :lang=zh`，确认至少存在 Noto CJK 字体；若为空，说明离线 Chromium 清单缺少字体，不应继续发布该镜像。
 
 ---
 

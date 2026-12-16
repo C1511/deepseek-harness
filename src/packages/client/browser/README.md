@@ -19,6 +19,8 @@ This package is a source port of [`@noext34/dsh-browser` 0.4.3](https://github.c
 
 The `dsh-browser` row in the Web app loads both halves. Open **Remote browser** in the right Sidebar, or let the Agent call `browser_open`. The Agent can navigate, read and snapshot the page, click, type, press keys, select and check controls, upload files, wait, capture screenshots, and manage tabs.
 
+`browser_screenshot` writes a PNG into the Session's current working directory and returns its absolute path. An optional `path` selects another relative or absolute PNG destination within that directory; omitted paths use a unique `browser-screenshot-<id>.png` name. The image is also stored through the existing attachment service. Chromium starts with the UTF-8 `C.UTF-8` locale, and the Linux image carries Noto CJK plus the fontconfig/DejaVu/Liberation fallback stack.
+
 - **Take control** transfers the lease to the user and denies Agent browser tools.
 - **Done — hand back** resolves a pending `browser_request_human` call and returns the lease.
 - A cancelled Agent request leaves the user in control. A timeout returns control to the Agent.
