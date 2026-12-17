@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react'
+import { legalUrl } from '../utils/legalApi.ts'
 import type {
   BrowserTakeoverDecision,
   BrowserTakeoverPrompt,
@@ -577,6 +578,7 @@ export const UKeyClientBridgeModal: React.FC<{
         <div className="sz-bridge-actions">
           <a href={prompt.extensionDownloadUrl} download>{legalReportT('bridge.zip')}</a>
           <a href={prompt.legacyExtensionDownloadUrl} download>{legalReportT('bridge.oldZip')}</a>
+          <a href={prompt.installGuidePdfUrl ?? legalUrl('extension-install-guide.pdf')} download="DSH浏览器扩展手动安装教程.pdf">{legalReportT('bridge.guidePdf')}</a>
         </div>
         <p>{legalReportT('bridge.login')}</p><p>{legalReportT('bridge.retryStep')}</p>
         <details>

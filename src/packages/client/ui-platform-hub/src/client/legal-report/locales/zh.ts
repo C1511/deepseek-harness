@@ -26,6 +26,7 @@ export const zh = {
   'bridge.offline': '不可用 · 静态页将使用本机还原',
   'bridge.zip': '下载 Chrome/Edge 扩展 (.zip)',
   'bridge.oldZip': '下载旧版兼容扩展 (.zip)',
+  'bridge.guidePdf': '下载安装教程 (.pdf)',
   'bridge.url': '目标网页地址',
   'bridge.mode': '采集执行模式',
   'bridge.auto': '自动（仅内置示例域名使用演示数据）',

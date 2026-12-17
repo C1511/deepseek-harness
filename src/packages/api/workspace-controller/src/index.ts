@@ -4,11 +4,12 @@ import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
+import type {} from '@deepseek-ai/dsh-session'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { WorkspaceCommands } from './commands.ts'
 import { DirectoryPickerController } from './directory-picker.ts'
 import { WorkspaceFeed, workspaceView } from './feed.ts'
-import { defaultWorkspaceDirectory, validateDocumentsDirectory } from './default-directory.ts'
+import { prepareDefaultWorkspaceDirectory, validateDocumentsDirectory } from './default-directory.ts'
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
@@ -39,10 +40,15 @@ export interface Config {
   documentsDirectory?: string
   /** Maximum duration of the operating system's Documents lookup. */
   documentsLookupTimeoutMs?: number
+  /** Automatically initialize the default Workspace on Host startup when eligible. */
+  initializeDefaultOnStartup?: boolean
 }
 
 /** Directory policy after schema defaults have been applied. */
-type ResolvedConfig = Config & { documentsLookupTimeoutMs: number }
+type ResolvedConfig = Config & {
+  documentsLookupTimeoutMs: number
+  initializeDefaultOnStartup: boolean
+}
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -58,6 +64,7 @@ export class WorkspaceController extends TypertRemoteService {
   static Config: z<Config, ResolvedConfig> = z.object({
     documentsDirectory: z.string(),
     documentsLookupTimeoutMs: z.natural().min(1).default(10_000),
+    initializeDefaultOnStartup: z.boolean().default(true),
   })
 
   private readonly config: ResolvedConfig
@@ -80,6 +87,13 @@ export class WorkspaceController extends TypertRemoteService {
     // stays pending until a picking backend is composed, so a host without one
     // registers no picking namespace instead of answering an unservable verb.
     ctx.plugin(DirectoryPickerController)
+    if (this.config.initializeDefaultOnStartup) {
+      ctx.inject(['sessions'], (readyCtx) => {
+        const abort = new AbortController()
+        readyCtx.effect(() => () => { abort.abort() }, 'workspace-controller.startupDefault')
+        void this.ensureDefaultOnStartup(abort.signal)
+      })
+    }
   }
 
   /**
@@ -103,12 +117,32 @@ export class WorkspaceController extends TypertRemoteService {
   @Remote('initializeDefault')
   async initializeDefault(signal: AbortSignal): Promise<WorkspaceValue | undefined> {
     const workspace = await this.ctx.workspaceRegistry.initializeDefault(async () => {
-      const timeout = AbortSignal.timeout(this.config.documentsLookupTimeoutMs)
-      return await defaultWorkspaceDirectory(
-        this.config.documentsDirectory, AbortSignal.any([signal, timeout]),
+      return await prepareDefaultWorkspaceDirectory(
+        this.config.documentsDirectory,
+        signal,
+        {
+          lookupTimeoutMs: this.config.documentsLookupTimeoutMs,
+          onFallback: (failedDirectory, fallbackDirectory, error) => {
+            this.ctx.logger.warn(
+              'default Workspace directory %s unavailable (%s); fell back to %s',
+              failedDirectory,
+              error,
+              fallbackDirectory,
+            )
+          },
+        },
       )
     })
     return workspace === undefined ? undefined : { workspace: workspaceView(workspace) }
+  }
+
+  private async ensureDefaultOnStartup(signal: AbortSignal): Promise<void> {
+    try {
+      await this.initializeDefault(signal)
+    } catch (error) {
+      if (signal.aborted) return
+      this.ctx.logger.warn('default Workspace startup initialization failed: %s', error)
+    }
   }
 
   /**

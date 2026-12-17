@@ -61,6 +61,7 @@ async function legacyEvidence(skill: SystemSkillConfig, context: Collection) {
       reportId, skillId: skill.skill_id, systemName: skill.system_name, reason, errorMsg,
       requestUrl: (skill.client_request_url || skill.target_url).replace(/\{(?:date|startDate|endDate)\}/g, statDate),
       extensionDownloadUrl: legalUrl('extension.zip?manifest=v3'), legacyExtensionDownloadUrl: legalUrl('extension.zip?manifest=v2'),
+      installGuidePdfUrl: legalUrl('extension-install-guide.pdf'),
     })
   }
   return null

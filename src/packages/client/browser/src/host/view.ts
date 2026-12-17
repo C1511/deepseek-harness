@@ -113,6 +113,9 @@ export class BrowserView {
     // display, where nobody can reach it and it can block the window. Chromium
     // reports the request instead, and `setFiles` attaches paths directly.
     await this.send('Page.setInterceptFileChooserDialog', { enabled: true })
+    // Keep document.hasFocus() true across concurrent session tabs so synthetic
+    // clicks and keyboard events deliver reliably without stealing OS focus.
+    await this.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
     // Identity first: a view rebuilt by an external action must look the same.
     await this.applyChromeIdentity()
     // Keep the mirror honest: emulate a desktop viewport, never a mobile one.

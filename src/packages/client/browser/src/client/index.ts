@@ -14,11 +14,12 @@ import { BrowserBody } from './body.tsx'
 import { TAB_ID, tabDefinition } from './definition.ts'
 import { SettingsController, SETTINGS_NAMESPACE } from './settings.ts'
 import { SettingsPanel } from './SettingsPanel.tsx'
+import { revealBrowserTab, watchBrowserEvents } from './events.ts'
 import { en, zh } from './locales.ts'
 import stylesheet from './body.css?inline'
 
 /** Services this plugin needs. */
-export const inject = ['slots', 'sidebarRightTabs', 'configForms', 'locale', 'connection']
+export const inject = ['slots', 'sidebarRight', 'sidebarRightTabs', 'configForms', 'locale', 'connection']
 
 /**
  * Register the tab type, its body, and the bundle's settings page.
@@ -46,6 +47,11 @@ export function apply(ctx: Context): void {
     locale: namespace,
     inject: () => ({ openSocket: (path: string) => connection.openWebSocket(path) }),
   }, BrowserBody)), 'dsh-browser: tab body')
+
+  ctx.effect(() => ctx.configForms.whileServed([SETTINGS_NAMESPACE], () => watchBrowserEvents({
+    openSocket: (path: string) => connection.openWebSocket(path),
+    onSessionOpen: (frame) => { revealBrowserTab(ctx.sidebarRight, frame.agentId) },
+  })), 'dsh-browser: auto-open')
 
   const settings = new SettingsController(ctx)
   ctx.effect(() => () => { settings.dispose() }, 'dsh-browser: settings form')

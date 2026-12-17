@@ -78,12 +78,14 @@ export async function probeClientBridge(): Promise<{
   chromiumAvailable: boolean
   extensionZipUrl: string
   legacyExtensionZipUrl: string
+  installGuidePdfUrl: string
 }> {
   const [local, host] = await Promise.all([message('PING'), hostStatus()])
   return {
     extensionConnected: Boolean(local || host?.connected), extensionVersion: local?.extensionVersion ?? host?.extensionVersion ?? null,
     hostBridgeAvailable: Boolean(host?.connected), chromiumAvailable: Boolean(host?.chromiumAvailable),
     extensionZipUrl: legalUrl('extension.zip?manifest=v3'), legacyExtensionZipUrl: legalUrl('extension.zip?manifest=v2'),
+    installGuidePdfUrl: legalUrl('extension-install-guide.pdf'),
   }
 }
 

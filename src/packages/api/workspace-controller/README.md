@@ -31,7 +31,7 @@ The Client entry provides `ClientWorkspaceModel` and `createWorkspaceStateStream
 <a id="first-use-workspace"></a>
 ### First-use Workspace
 
-`workspace.initializeDefault()` returns the durable default Workspace; the Client service exposes it as `workspaces.initializeDefault(signal?)`. It takes no request: the Host owns the fixed `default-workspace` directory name, and the registry derives the initial title from that same segment, so one installation keeps one on-disk path and one stored title in every language. The Host places the directory under its account's `<Documents>/deepseek-harness`, including on remote Web hosts. OS filename restrictions apply. Linux system lookup requires `xdg-user-dir` with an enabled Documents directory; hosts without it must configure `documentsDirectory` or use the folder picker.
+`workspace.initializeDefault()` returns the durable default Workspace; the Client service exposes it as `workspaces.initializeDefault(signal?)`. It takes no request: the Host owns the fixed `default-workspace` directory name, and the registry derives the initial title from that same segment, so one installation keeps one on-disk path and one stored title in every language. The Host places the directory under its account's `<Documents>/platform`, including on remote Web hosts. OS filename restrictions apply. When OS Documents lookup is unavailable or times out (for example, Linux hosts without `xdg-user-dir` or an enabled Documents directory), or when creating the directory under Documents fails (for example, Windows Controlled Folder Access or a read-only Documents mount), initialization falls back in order across `<home>/Documents`, `$DSH_HOME`, `<home>`, and `<home>/.dsh` unless `documentsDirectory` is explicitly configured. When `initializeDefaultOnStartup` is enabled (the default), the Host also runs this first-use initialization automatically on startup once the Session store is active, without waiting for a browser client to connect.
 
 The [Workspace registry](../../workspace/workspace/README.md#first-use-workspace) owns eligibility, directory creation, and durable initialization. An existing default Workspace is returned without another Documents lookup and is never renamed or relocated. Ineligible first use returns `undefined`, so startup can leave directory selection to the user. Lookup and creation failures use standard Remote error handling. Initialization creates no Session and sends no message.
 
@@ -41,6 +41,7 @@ The [Workspace registry](../../workspace/workspace/README.md#first-use-workspace
 | --- | --- | --- |
 | `documentsDirectory` | System Documents directory | Fully qualified Host directory override |
 | `documentsLookupTimeoutMs` | `10000` | Positive maximum duration of OS directory lookup, in milliseconds |
+| `initializeDefaultOnStartup` | `true` | Automatically initialize the default Workspace on Host startup when eligible |
 
 Documents lookup holds the registry mutation queue, so other Workspace mutations, including registration of a picked directory, can wait up to `documentsLookupTimeoutMs`. Cancellation can stop the lookup; after resolution succeeds, it does not roll back creation or registration.
 

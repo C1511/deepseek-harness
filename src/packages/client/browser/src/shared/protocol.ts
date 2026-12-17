@@ -17,6 +17,8 @@ export const ROUTE_VIEWS = '/api/dsh-browser/views'
 export const ROUTE_PROFILE = '/api/dsh-browser/profile'
 /** WebSocket endpoint for screencast and input. */
 export const WS_PATH = '/api/dsh-browser/ws'
+/** Custom close code when a browser slot is reclaimed for another Session. */
+export const WS_CLOSE_REASSIGNED = 4409
 
 /** Who is driving the browser right now. */
 export type ControlState = 'idle' | 'agent' | 'human'
@@ -103,6 +105,10 @@ export type ServerFrame =
   | { readonly t: 'request-done'; readonly outcome: 'released' | 'timeout' | 'cancelled' }
   | { readonly t: 'viewport'; readonly width: number; readonly height: number }
   | { readonly t: 'error'; readonly code: string; readonly message: string }
+
+/** Host to Client session-level notifications on `?mode=events`. */
+export type BrowserEventFrame =
+  | { readonly t: 'session-open'; readonly agentId: string; readonly reason: 'agent' | 'request' }
 
 /** Binary frame layout: [0x01][frameId uint32 BE][JPEG bytes]. */
 export const FRAME_MAGIC = 0x01

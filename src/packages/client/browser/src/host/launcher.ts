@@ -78,6 +78,11 @@ export async function launchBrowser(options: LaunchOptions): Promise<Launch> {
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-features=Translate,MediaRouter',
+    // Multiple Agent sessions share one Chromium via separate tabs; keep
+    // background tabs from being throttled while another session is in view.
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows',
     // Chromium's own crash reporter would upload; the profile is a user secret.
     '--disable-breakpad',
     // Sign-in providers look at more than the User-Agent string. Headless

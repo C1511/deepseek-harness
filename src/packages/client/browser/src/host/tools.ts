@@ -24,9 +24,10 @@ export interface ToolDeps {
   readonly render: (input: { html: string }, signal: AbortSignal) => ReturnType<typeof renderStatic>
   readonly log: Log
   readonly config: { readonly startUrl: string }
-  readonly getSession: (agent: Agent) => BrowserSession
+  readonly getSession: (agent: Agent) => BrowserSession | Promise<BrowserSession>
   readonly requireSession: (agentId: string) => BrowserSession
   readonly executableAvailable: () => boolean
+  readonly onAgentOpen?: (agentId: string) => void
 }
 
 /** Refusal text used by every tool when the human is driving. */
@@ -98,16 +99,24 @@ export function registerTools(ctx: Context, deps: ToolDeps): void {
     },
   }))
 
-  /** Resolve the calling Agent's session and claim it for the Agent. */
-  const claim = async (agent: Agent | undefined, signal: AbortSignal): Promise<BrowserSession> => {
+  /** Resolve the calling Agent's session, mark it busy, and claim it for the Agent. */
+  const withClaimedSession = async <T>(
+    agent: Agent | undefined,
+    signal: AbortSignal,
+    run: (session: BrowserSession) => Promise<T>,
+    notifyOpen = false,
+  ): Promise<T> => {
     if (agent === undefined) throw new Error('browser tools must run inside a Session')
     if (!deps.executableAvailable()) {
       throw new Error('no Chromium executable is available: set dsh-browser executablePath, or set DSH_BROWSER_EXECUTABLE, or run "npx playwright install chromium"')
     }
-    const session = deps.getSession(agent)
-    await session.claimAgent(signal)
-    if (!session.allowsAgent) throw new Error(HUMAN_CONTROL)
-    return session
+    const session = await deps.getSession(agent)
+    if (notifyOpen || !session.ready) deps.onAgentOpen?.(agent.id)
+    return await session.withBusy(async () => {
+      await session.claimAgent(signal)
+      if (!session.allowsAgent) throw new Error(HUMAN_CONTROL)
+      return await run(session)
+    })
   }
 
   const view = (session: BrowserSession) => {
@@ -138,11 +147,12 @@ export function registerTools(ctx: Context, deps: ToolDeps): void {
     async execute(args, exec) {
       const url = normalizeAddress(args.url)
       if (url === undefined) throw new Error('url must be an http or https address')
-      const session = await claim(exec.agent, exec.signal)
-      const active = session.activeView ?? await session.createView(url)
-      await active.navigate(url)
-      const page = await waitForLoad(active, exec.signal)
-      return { url: page.url, title: page.title, text: page.text, truncated: page.truncated }
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        const active = session.activeView ?? await session.createView(url)
+        await active.navigate(url)
+        const page = await waitForLoad(active, exec.signal)
+        return { url: page.url, title: page.title, text: page.text, truncated: page.truncated }
+      }, true)
     },
   }))
 
@@ -164,9 +174,10 @@ export function registerTools(ctx: Context, deps: ToolDeps): void {
       render: (_args, value) => [{ type: 'text', text: `${value.title}\n${value.url}\n\n${value.text}` }],
     },
     async execute(_args, exec) {
-      const session = await claim(exec.agent, exec.signal)
-      const page = await view(session).readText(MAX_TEXT)
-      return { url: page.url, title: page.title, text: page.text, truncated: page.truncated }
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        const page = await view(session).readText(MAX_TEXT)
+        return { url: page.url, title: page.title, text: page.text, truncated: page.truncated }
+      })
     },
   }))
 
@@ -195,19 +206,20 @@ ctx.tools.register(defineTool({
       }],
     },
     async execute(args, exec) {
-      const session = await claim(exec.agent, exec.signal)
-      const active = view(session)
-      const snapshot = await active.snapshot({
-        interactiveOnly: args.interactive !== false,
-        ...(args.scope === undefined ? {} : { scope: args.scope }),
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        const active = view(session)
+        const snapshot = await active.snapshot({
+          interactiveOnly: args.interactive !== false,
+          ...(args.scope === undefined ? {} : { scope: args.scope }),
+        })
+        return {
+          url: snapshot.url,
+          title: snapshot.title,
+          tree: snapshot.text,
+          elements: snapshot.refs.size,
+          truncated: snapshot.truncated,
+        }
       })
-      return {
-        url: snapshot.url,
-        title: snapshot.title,
-        tree: snapshot.text,
-        elements: snapshot.refs.size,
-        truncated: snapshot.truncated,
-      }
     },
   }))
 
@@ -248,16 +260,17 @@ ctx.tools.register(defineTool({
       },
     },
     async execute(args, exec) {
-      const session = await claim(exec.agent, exec.signal)
       if (args.role === undefined && args.name === undefined) {
         throw new Error('give a role, a name, or both')
       }
-      const result = await view(session).find({
-        ...(args.role === undefined ? {} : { role: args.role }),
-        ...(args.name === undefined ? {} : { name: args.name }),
-        ...(args.max === undefined ? {} : { max: args.max }),
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        const result = await view(session).find({
+          ...(args.role === undefined ? {} : { role: args.role }),
+          ...(args.name === undefined ? {} : { name: args.name }),
+          ...(args.max === undefined ? {} : { max: args.max }),
+        })
+        return { matches: result.matches, total: result.total }
       })
-      return { matches: result.matches, total: result.total }
     },
   }))
 
@@ -282,11 +295,12 @@ ctx.tools.register(defineTool({
       }],
     },
     async execute(args, exec) {
-      const session = await claim(exec.agent, exec.signal)
       const files = args.files ?? []
       if (files.length === 0) throw new Error('give at least one file path')
-      const result = await view(session).setFiles(args.ref, files)
-      return { names: result.names }
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        const result = await view(session).setFiles(args.ref, files)
+        return { names: result.names }
+      })
     },
   }))
 
@@ -306,9 +320,10 @@ ctx.tools.register(defineTool({
       render: (_args, value) => [{ type: 'text', text: 'selected: ' + value.selected }],
     },
     async execute(args, exec) {
-      const session = await claim(exec.agent, exec.signal)
-      const result = await view(session).selectOption(args.ref, args.option)
-      return { selected: result.selected }
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        const result = await view(session).selectOption(args.ref, args.option)
+        return { selected: result.selected }
+      })
     },
   }))
 
@@ -331,8 +346,9 @@ ctx.tools.register(defineTool({
       }],
     },
     async execute(args, exec) {
-      const session = await claim(exec.agent, exec.signal)
-      return await view(session).setChecked(args.ref, args.checked !== false)
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        return await view(session).setChecked(args.ref, args.checked !== false)
+      })
     },
   }))
 
@@ -356,11 +372,12 @@ ctx.tools.register(defineTool({
       }],
     },
     async execute(args, exec) {
-      const session = await claim(exec.agent, exec.signal)
-      return await view(session).waitFor({
-        ...(args.selector === undefined ? {} : { selector: args.selector }),
-        ...(args.text === undefined ? {} : { text: args.text }),
-        ...(args.timeoutMs === undefined ? {} : { timeoutMs: args.timeoutMs }),
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        return await view(session).waitFor({
+          ...(args.selector === undefined ? {} : { selector: args.selector }),
+          ...(args.text === undefined ? {} : { text: args.text }),
+          ...(args.timeoutMs === undefined ? {} : { timeoutMs: args.timeoutMs }),
+        })
       })
     },
   }))
@@ -387,24 +404,25 @@ ctx.tools.register(defineTool({
       render: (_args, value) => [{ type: 'text', text: `clicked ${value.clicked} → ${value.url}` }],
     },
     async execute(args, exec) {
-      const session = await claim(exec.agent, exec.signal)
-      const active = view(session)
-      if (args.ref !== undefined) {
-        const result = await active.clickRef(args.ref)
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        const active = view(session)
+        if (args.ref !== undefined) {
+          const result = await active.clickRef(args.ref)
+          const page = await active.readText(400)
+          return { clicked: result.detail || args.ref, url: page.url, title: page.title }
+        }
+        if (args.selector !== undefined) {
+          const result = await active.clickSelector(args.selector)
+          const page = await active.readText(400)
+          return { clicked: result.text || args.selector, url: page.url, title: page.title }
+        }
+        if (args.x === undefined || args.y === undefined) throw new Error('give a selector, or both x and y')
+        await active.mouse({ type: 'move', x: args.x, y: args.y, button: 0, clickCount: 0, modifiers: 0 })
+        await active.mouse({ type: 'down', x: args.x, y: args.y, button: 0, clickCount: 1, modifiers: 0 })
+        await active.mouse({ type: 'up', x: args.x, y: args.y, button: 0, clickCount: 1, modifiers: 0 })
         const page = await active.readText(400)
-        return { clicked: result.detail || args.ref, url: page.url, title: page.title }
-      }
-      if (args.selector !== undefined) {
-        const result = await active.clickSelector(args.selector)
-        const page = await active.readText(400)
-        return { clicked: result.text || args.selector, url: page.url, title: page.title }
-      }
-      if (args.x === undefined || args.y === undefined) throw new Error('give a selector, or both x and y')
-      await active.mouse({ type: 'move', x: args.x, y: args.y, button: 0, clickCount: 0, modifiers: 0 })
-      await active.mouse({ type: 'down', x: args.x, y: args.y, button: 0, clickCount: 1, modifiers: 0 })
-      await active.mouse({ type: 'up', x: args.x, y: args.y, button: 0, clickCount: 1, modifiers: 0 })
-      const page = await active.readText(400)
-      return { clicked: `(${args.x}, ${args.y})`, url: page.url, title: page.title }
+        return { clicked: `(${args.x}, ${args.y})`, url: page.url, title: page.title }
+      })
     },
   }))
 
@@ -422,19 +440,20 @@ ctx.tools.register(defineTool({
       render: (_args, value) => [{ type: 'text', text: value.typed ? 'typed' : 'nothing typed' }],
     },
     async execute(args, exec) {
-      const session = await claim(exec.agent, exec.signal)
-      const active = view(session)
-      if (args.ref !== undefined) {
-        await active.focusRef(args.ref)
-      } else if (args.selector !== undefined) {
-        await active.clickSelector(args.selector)
-      }
-      await active.insertText(args.text)
-      if (args.submit === true) {
-        await active.key({ type: 'down', key: 'Enter', code: 'Enter', vk: 13, text: '\r', modifiers: 0 })
-        await active.key({ type: 'up', key: 'Enter', code: 'Enter', vk: 13, modifiers: 0 })
-      }
-      return { typed: args.text.length > 0 }
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        const active = view(session)
+        if (args.ref !== undefined) {
+          await active.focusRef(args.ref)
+        } else if (args.selector !== undefined) {
+          await active.clickSelector(args.selector)
+        }
+        await active.insertText(args.text)
+        if (args.submit === true) {
+          await active.key({ type: 'down', key: 'Enter', code: 'Enter', vk: 13, text: '\r', modifiers: 0 })
+          await active.key({ type: 'up', key: 'Enter', code: 'Enter', vk: 13, text: '\r', modifiers: 0 })
+        }
+        return { typed: args.text.length > 0 }
+      })
     },
   }))
 
@@ -449,12 +468,13 @@ ctx.tools.register(defineTool({
       render: (_args, value) => [{ type: 'text', text: `pressed ${value.pressed}` }],
     },
     async execute(args, exec) {
-      const session = await claim(exec.agent, exec.signal)
-      const active = view(session)
-      const spec = KEY_SPECS[args.key] ?? FLAT_KEY(args.key)
-      await active.key({ type: 'down', ...spec, modifiers: 0 })
-      await active.key({ type: 'up', ...spec, modifiers: 0 })
-      return { pressed: args.key }
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        const active = view(session)
+        const spec = KEY_SPECS[args.key] ?? FLAT_KEY(args.key)
+        await active.key({ type: 'down', ...spec, modifiers: 0 })
+        await active.key({ type: 'up', ...spec, modifiers: 0 })
+        return { pressed: args.key }
+      })
     },
   }))
 
@@ -476,22 +496,23 @@ ctx.tools.register(defineTool({
       render: (_args, value) => [{ type: 'text', text: `captured ${value.width}×${value.height} PNG of ${value.url}; saved to ${value.path}` }],
     },
     async execute(args, exec) {
-      const session = await claim(exec.agent, exec.signal)
-      const active = view(session)
-      const attachments = ctx.get('attachments')
-      if (attachments === undefined) throw new Error('screenshots need the attachment service, which this composition does not mount')
-      if (exec.agent === undefined) throw new Error('browser_screenshot must run inside a Session')
-      const workingDirectory = ctx.get('workingDirectory')
-      const fs = ctx.get('fs')
-      if (workingDirectory === undefined || fs === undefined) {
-        throw new Error('saving a browser screenshot needs the working-directory and filesystem services')
-      }
-      const png = await active.screenshot()
-      const path = await saveScreenshot({ workingDirectory, fs }, exec.agent, args.path, png, exec.signal)
-      const limits = attachments.imageLimits
-      if (!limits.mediaTypes.includes('image/png')) throw new Error('this deployment does not admit PNG images')
-      const ref = await attachments.saveImage({ data: png, mediaType: 'image/png', name: 'browser-screenshot.png' })
-      return { path, mediaType: ref.mediaType, bytes: ref.bytes, width: ref.width, height: ref.height, url: active.currentUrl }
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        const active = view(session)
+        const attachments = ctx.get('attachments')
+        if (attachments === undefined) throw new Error('screenshots need the attachment service, which this composition does not mount')
+        if (exec.agent === undefined) throw new Error('browser_screenshot must run inside a Session')
+        const workingDirectory = ctx.get('workingDirectory')
+        const fs = ctx.get('fs')
+        if (workingDirectory === undefined || fs === undefined) {
+          throw new Error('saving a browser screenshot needs the working-directory and filesystem services')
+        }
+        const png = await active.screenshot()
+        const path = await saveScreenshot({ workingDirectory, fs }, exec.agent, args.path, png, exec.signal)
+        const limits = attachments.imageLimits
+        if (!limits.mediaTypes.includes('image/png')) throw new Error('this deployment does not admit PNG images')
+        const ref = await attachments.saveImage({ data: png, mediaType: 'image/png', name: 'browser-screenshot.png' })
+        return { path, mediaType: ref.mediaType, bytes: ref.bytes, width: ref.width, height: ref.height, url: active.currentUrl }
+      })
     },
   }))
 
@@ -525,23 +546,24 @@ ctx.tools.register(defineTool({
       }],
     },
     async execute(args, exec) {
-      const session = await claim(exec.agent, exec.signal)
-      if (args.action === 'create') {
-        const url = args.url === undefined ? 'about:blank' : normalizeAddress(args.url)
-        if (url === undefined) throw new Error('url must be an http or https address')
-        await session.createView(url)
-      } else if (args.action === 'select') {
-        if (args.viewId === undefined) throw new Error('select needs a viewId')
-        await session.selectView(args.viewId)
-      } else if (args.action === 'close') {
-        if (args.viewId === undefined) throw new Error('close needs a viewId')
-        await session.closeView(args.viewId)
-      }
-      const snapshot = session.snapshot()
-      return {
-        views: snapshot.views.map((entry) => ({ viewId: entry.viewId, url: entry.url, title: entry.title })),
-        ...(snapshot.activeViewId === undefined ? {} : { activeViewId: snapshot.activeViewId }),
-      }
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        if (args.action === 'create') {
+          const url = args.url === undefined ? 'about:blank' : normalizeAddress(args.url)
+          if (url === undefined) throw new Error('url must be an http or https address')
+          await session.createView(url)
+        } else if (args.action === 'select') {
+          if (args.viewId === undefined) throw new Error('select needs a viewId')
+          await session.selectView(args.viewId)
+        } else if (args.action === 'close') {
+          if (args.viewId === undefined) throw new Error('close needs a viewId')
+          await session.closeView(args.viewId)
+        }
+        const snapshot = session.snapshot()
+        return {
+          views: snapshot.views.map((entry) => ({ viewId: entry.viewId, url: entry.url, title: entry.title })),
+          ...(snapshot.activeViewId === undefined ? {} : { activeViewId: snapshot.activeViewId }),
+        }
+      }, args.action === 'create')
     },
   }))
 
@@ -556,13 +578,14 @@ ctx.tools.register(defineTool({
       render: (_args, value) => [{ type: 'text', text: `now at ${value.url}` }],
     },
     async execute(args, exec) {
-      const session = await claim(exec.agent, exec.signal)
-      const active = view(session)
-      if (args.action === 'back') await active.back()
-      else if (args.action === 'forward') await active.forward()
-      else await active.reload()
-      const page = await waitForLoad(active, exec.signal)
-      return { url: page.url }
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        const active = view(session)
+        if (args.action === 'back') await active.back()
+        else if (args.action === 'forward') await active.forward()
+        else await active.reload()
+        const page = await waitForLoad(active, exec.signal)
+        return { url: page.url }
+      })
     },
   }))
 
@@ -591,11 +614,12 @@ ctx.tools.register(defineTool({
       }],
     },
     async execute(args, exec) {
-      const session = await claim(exec.agent, exec.signal)
-      const active = view(session)
-      const outcome = await session.requestHuman(args.reason, args.timeoutSeconds ?? 600, exec.signal)
-      const page = await active.readText(300)
-      return { outcome, url: page.url, title: page.title }
+      return await withClaimedSession(exec.agent, exec.signal, async (session) => {
+        const active = view(session)
+        const outcome = await session.requestHuman(args.reason, args.timeoutSeconds ?? 600, exec.signal)
+        const page = await active.readText(300)
+        return { outcome, url: page.url, title: page.title }
+      }, true)
     },
   }))
 }

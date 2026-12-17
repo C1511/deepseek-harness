@@ -8,6 +8,7 @@ import { crc32 } from 'node:zlib'
 import { expect, it, vi } from 'vitest'
 import { LegalBridge } from '../src/host/legal-bridge.ts'
 import { extensionZip } from '../src/host/legal-extension.ts'
+import { extensionInstallGuidePdf } from '../src/host/legal-install-guide-pdf.ts'
 import { allowStaticResource, renderStatic } from '../src/host/legal-render.ts'
 import { collectPage } from '../src/host/legal-collect.ts'
 import { discoverExecutable } from '../src/host/launcher.ts'
@@ -44,6 +45,15 @@ it.each([2, 3])('extracts all four stored files from manifest v%i', (version) =>
   expect(files.get('README.txt')).toContain('U 盾')
   expect(files.get('content.js')).toContain("new URL('api/legal-report/client-bridge', document.baseURI)")
   for (const name of ['content.js', 'background.js']) expect(() => new Script(files.get(name)!)).not.toThrow()
+})
+
+it('serves a valid multi-page PDF installation manual for non-technical users', () => {
+  const pdf = extensionInstallGuidePdf()
+  expect(pdf.subarray(0, 5).toString('ascii')).toBe('%PDF-')
+  expect(pdf.subarray(pdf.length - 16).toString('ascii')).toContain('%%EOF')
+  const pageCount = (pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) ?? []).length
+  expect(pageCount).toBe(6)
+  expect(extensionInstallGuidePdf()).toBe(pdf)
 })
 
 it('dispatches over SSE, authenticates replies by task id and cancels outstanding tasks', async () => {

@@ -97,6 +97,7 @@ function EngineStatus({
       <button type="button" className="sz-btn sz-btn-secondary" onClick={() => { setRefresh(n => n + 1) }}>{legalReportT('bridge.refresh')}</button>
       <a download href={legalUrl('extension.zip?manifest=v3')}>{legalReportT('bridge.zip')}</a>
       <a download href={legalUrl('extension.zip?manifest=v2')}>{legalReportT('bridge.oldZip')}</a>
+      <a download="DSH浏览器扩展手动安装教程.pdf" href={legalUrl('extension-install-guide.pdf')}>{legalReportT('bridge.guidePdf')}</a>
     </div>
     <div className="sz-bridge-actions" style={{ marginTop: '10px', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)' }}>
       <span className="sz-text-secondary" style={{ fontSize: '12px', fontWeight: 500 }}>{legalReportT('bridge.presetTitle')}</span>

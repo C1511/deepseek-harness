@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConnectionWebSocket } from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import { WS_PATH, normalizeAddress } from '../shared/protocol.ts'
+import { WS_CLOSE_REASSIGNED, WS_PATH, normalizeAddress } from '../shared/protocol.ts'
 import type { ClientFrame, ControlState, ServerFrame, ViewSummary } from '../shared/protocol.ts'
 import { bitmapSizeFor, modifiersOf, toPageDelta, toPagePoint, viewportFor } from '../shared/geometry.ts'
 import type {} from './locales.ts'
@@ -70,7 +70,8 @@ const PUNCTUATION_VK: Readonly<Record<string, number>> = {
 
 /** Render the browser tab. */
 export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
-  const { sessionId, openSocket, t } = props
+  const { sessionId, openSocket, t, useTabInfo } = props
+  const visible = useTabInfo().tab.visible
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const socketRef = useRef<ConnectionWebSocket | null>(null)
@@ -83,13 +84,20 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
   const [control, setControl] = useState<ControlState>('idle')
   const [request, setRequest] = useState<{ reason: string } | undefined>(undefined)
   const [status, setStatus] = useState<Status>({ fps: 0, width: 1280, height: 800 })
-  const [connection, setConnection] = useState<'connecting' | 'open' | 'lost'>('connecting')
+  const [connection, setConnection] = useState<'connecting' | 'open' | 'lost' | 'paused'>('connecting')
   const [failure, setFailure] = useState<string | undefined>(undefined)
   const [loading, setLoading] = useState(false)
+  const [reconnectToken, setReconnectToken] = useState(0)
 
   // ---- websocket lifecycle, including reconnect ----
   useEffect(() => {
+    if (!visible) {
+      socketRef.current?.close()
+      socketRef.current = null
+      return
+    }
     let disposed = false
+    let reassigned = false
     let retry = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     let frames = 0
@@ -166,8 +174,14 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
           fail()
         }
       })
-      socket.addEventListener('close', () => {
+      socket.addEventListener('close', (event) => {
         if (disposed) return
+        const code = 'code' in event && typeof event.code === 'number' ? event.code : undefined
+        if (reassigned || code === WS_CLOSE_REASSIGNED) {
+          setConnection('paused')
+          setFailure(t('state.reassigned'))
+          return
+        }
         setConnection('lost')
         retry++
         timer = setTimeout(connect, Math.min(8000, 500 * retry))
@@ -220,7 +234,12 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
           }
           break
         case 'error':
-          setFailure(frame.message)
+          if (frame.code === 'browser/reassigned') {
+            reassigned = true
+            setFailure(t('state.reassigned'))
+          } else {
+            setFailure(frame.message)
+          }
           break
         default:
           break
@@ -292,7 +311,7 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
       socketRef.current?.close()
       socketRef.current = null
     }
-  }, [sessionId, openSocket, t])
+  }, [sessionId, openSocket, t, visible, reconnectToken])
 
   const send = useCallback((frame: ClientFrame): void => {
     const socket = socketRef.current
@@ -423,8 +442,17 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
           <span>{request.reason}</span>
         </div>
       )}
-      {failure !== undefined && <div className="dsh-browser-notice" role="alert">{failure}</div>}
-      {connection !== 'open' && (
+      {failure !== undefined && (
+        <div className="dsh-browser-notice" role="alert">
+          <span>{failure}</span>
+          {connection === 'paused' && (
+            <button type="button" className="dsh-browser-action" onClick={() => { setFailure(undefined); setReconnectToken((n) => n + 1) }}>
+              {t('state.retry')}
+            </button>
+          )}
+        </div>
+      )}
+      {(connection === 'connecting' || connection === 'lost') && (
         <div className="dsh-browser-notice">{connection === 'connecting' ? t('state.connecting') : t('state.reconnecting')}</div>
       )}
 

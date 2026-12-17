@@ -77,9 +77,27 @@
 }
 
 .dsh-browser-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 6px 10px;
   color: var(--dsw-alias-label-tertiary);
   border-bottom: 1px solid var(--dsw-alias-border-l3);
+}
+
+.dsh-browser-notice button {
+  background: transparent;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  font: inherit;
+  padding: 2px 8px;
+}
+
+.dsh-browser-notice button:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 .dsh-browser-stage {

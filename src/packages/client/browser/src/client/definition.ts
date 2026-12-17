@@ -22,7 +22,7 @@ export function tabDefinition(t: TranslateNS<'dshBrowser'>): SidebarRightTabDefi
   return {
     id: TAB_ID,
     kind: TAB_KIND,
-    multiple: true,
+    multiple: false,
     priority: 'extension',
     keepMounted: true,
     title: () => t('tab.title'),

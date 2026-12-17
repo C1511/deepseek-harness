@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>DSH 浏览器 U 盾 / IE 扩展手动安装教程</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "SimHei", sans-serif;
+    color: #1e293b;
+    background: #ffffff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    font-size: 10pt;
+    line-height: 1.55;
+  }
+  .page {
+    width: 210mm;
+    height: 297mm;
+    padding: 13mm 15mm 13mm 15mm;
+    position: relative;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+    display: flex;
+    flex-direction: column;
+  }
+  .page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  /* Running Header & Footer */
+  .page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 6px;
+    margin-bottom: 10px;
+    border-bottom: 1.5px solid #e2e8f0;
+    font-size: 8.5pt;
+    color: #64748b;
+  }
+  .page-header .brand {
+    font-weight: 700;
+    color: #1d4ed8;
+  }
+  .page-footer {
+    margin-top: auto;
+    padding-top: 7px;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 8.5pt;
+    color: #64748b;
+  }
+
+  /* Cover Banner (Page 1) */
+  .hero {
+    background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 58%, #2563eb 100%);
+    color: #ffffff;
+    border-radius: 10px;
+    padding: 18px 22px;
+    margin-bottom: 14px;
+    position: relative;
+  }
+  .hero-badge {
+    display: inline-block;
+    background: rgba(255, 255, 255, 0.18);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 20px;
+    padding: 2px 11px;
+    font-size: 8.5pt;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    margin-bottom: 8px;
+  }
+  .hero h1 {
+    font-size: 19pt;
+    font-weight: 700;
+    line-height: 1.28;
+    margin-bottom: 6px;
+    letter-spacing: 0.3px;
+  }
+  .hero p {
+    font-size: 9.8pt;
+    color: #dbeafe;
+    line-height: 1.5;
+  }
+  .hero-meta {
+    display: flex;
+    gap: 16px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.22);
+    font-size: 8.6pt;
+    color: #eff6ff;
+  }
+
+  /* Headings */
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.2pt;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 8px;
+    margin-top: 6px;
+  }
+  .step-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #1d4ed8;
+    color: #ffffff;
+    font-size: 9pt;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 5px;
+    white-space: nowrap;
+  }
+  .step-pill.green { background: #059669; }
+  .step-pill.amber { background: #d97706; }
+  .step-pill.slate { background: #334155; }
+
+  /* Callout boxes */
+  .box {
+    border-radius: 8px;
+    padding: 10px 13px;
+    margin-bottom: 10px;
+    font-size: 9.4pt;
+    line-height: 1.52;
+  }
+  .box-blue {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-left: 4px solid #2563eb;
+  }
+  .box-red {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-left: 4px solid #dc2626;
+  }
+  .box-green {
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    border-left: 4px solid #059669;
+  }
+  .box-amber {
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-left: 4px solid #d97706;
+  }
+  .box-title {
+    font-weight: 700;
+    margin-bottom: 3px;
+    font-size: 9.6pt;
+  }
+  .box-red .box-title { color: #b91c1c; }
+  .box-blue .box-title { color: #1d4ed8; }
+  .box-green .box-title { color: #047857; }
+  .box-amber .box-title { color: #b45309; }
+
+  /* Tables */
+  table.guide-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 6px 0 10px 0;
+    font-size: 9.2pt;
+  }
+  table.guide-table th {
+    background: #f1f5f9;
+    color: #0f172a;
+    font-weight: 700;
+    text-align: left;
+    padding: 7px 9px;
+    border: 1px solid #cbd5e1;
+  }
+  table.guide-table td {
+    padding: 7px 9px;
+    border: 1px solid #cbd5e1;
+    vertical-align: top;
+    line-height: 1.48;
+  }
+  .tag {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 4px;
+    font-size: 8.2pt;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .tag-blue { background: #dbeafe; color: #1d4ed8; }
+  .tag-amber { background: #fef3c7; color: #b45309; }
+  .tag-gray { background: #e2e8f0; color: #334155; }
+  .tag-green { background: #d1fae5; color: #047857; }
+  .tag-red { background: #fee2e2; color: #b91c1c; }
+
+  /* Code / Keycaps */
+  .code {
+    display: inline-block;
+    font-family: "Consolas", "Courier New", monospace;
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    color: #0f172a;
+    padding: 0 5px;
+    border-radius: 4px;
+    font-size: 9pt;
+    font-weight: 600;
+  }
+  .kbd {
+    display: inline-block;
+    background: #ffffff;
+    border: 1px solid #94a3b8;
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    padding: 0 6px;
+    font-size: 8.6pt;
+    font-weight: 700;
+    color: #1e293b;
+  }
+  .btn-chip {
+    display: inline-block;
+    background: #eff6ff;
+    border: 1px solid #93c5fd;
+    color: #1d4ed8;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-weight: 700;
+    font-size: 9pt;
+  }
+
+  /* Numbered Steps List */
+  .steps {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-bottom: 10px;
+  }
+  .steps li {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    font-size: 9.5pt;
+    line-height: 1.5;
+  }
+  .num-circle {
+    flex: 0 0 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #1d4ed8;
+    color: #ffffff;
+    font-size: 8.8pt;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 1px;
+  }
+  .num-circle.red { background: #dc2626; }
+  .num-circle.green { background: #059669; }
+  .num-circle.amber { background: #d97706; }
+
+  /* Two-column layout */
+  .grid-2 {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .grid-2 > div {
+    flex: 1;
+  }
+  .card {
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 10px 12px;
+    background: #f8fafc;
+  }
+  .card h4 {
+    font-size: 9.8pt;
+    color: #0f172a;
+    margin-bottom: 5px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .card p, .card li {
+    font-size: 9pt;
+    color: #334155;
+    line-height: 1.48;
+  }
+
+  /* Diagram container */
+  .diagram {
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #ffffff;
+    padding: 8px;
+    margin: 6px 0 10px 0;
+  }
+  .diagram-caption {
+    text-align: center;
+    font-size: 8.4pt;
+    color: #64748b;
+    margin-top: 4px;
+  }
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  /* Overview flow strip */
+  .flow-strip {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    margin: 6px 0 12px 0;
+  }
+  .flow-node {
+    flex: 1;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-top: 3px solid #2563eb;
+    border-radius: 6px;
+    padding: 7px 6px;
+    text-align: center;
+  }
+  .flow-node .fn-num {
+    font-size: 8pt;
+    font-weight: 700;
+    color: #2563eb;
+    margin-bottom: 2px;
+  }
+  .flow-node .fn-title {
+    font-size: 9.2pt;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 2px;
+  }
+  .flow-node .fn-desc {
+    font-size: 8pt;
+    color: #64748b;
+    line-height: 1.35;
+  }
+  .flow-arrow {
+    display: flex;
+    align-items: center;
+    color: #94a3b8;
+    font-weight: 700;
+    font-size: 11pt;
+  }
+
+  /* FAQ cards */
+  .faq-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-bottom: 10px;
+  }
+  .faq-item {
+    border: 1px solid #e2e8f0;
+    border-radius: 7px;
+    padding: 7px 11px;
+    background: #f8fafc;
+  }
+  .faq-q {
+    font-weight: 700;
+    color: #0f172a;
+    font-size: 9.3pt;
+    margin-bottom: 2px;
+  }
+  .faq-q span {
+    color: #dc2626;
+    margin-right: 4px;
+  }
+  .faq-a {
+    font-size: 8.9pt;
+    color: #334155;
+    line-height: 1.46;
+  }
+  .faq-a strong {
+    color: #0f172a;
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1 ==================== -->
+<div class="page">
+  <div class="hero">
+    <div class="hero-badge">公安法制报告工作台 · 零基础图文安装指南</div>
+    <h1>浏览器 U 盾 / IE 扩展手动安装教程</h1>
+    <p>适用对象：需要生成法制日报、但无需懂技术细节的业务操作人员。照着本手册一步步点击，约 <strong>3 分钟</strong>即可完成安装。</p>
+    <div class="hero-meta">
+      <span>扩展名称：DSH 法制报告用户端取数</span>
+      <span>当前版本：v1.0.0</span>
+      <span>支持浏览器：Chrome / Edge / 360 / 奇安信</span>
+    </div>
+  </div>
+
+  <div class="box box-blue">
+    <div class="box-title">一、为什么要安装这个浏览器扩展？（安全说明）</div>
+    <p>部分老旧内网业务系统必须<strong>插上物理 U 盾</strong>并在您本机电脑的浏览器登录后才能查看统计数据，服务器无法代替您插 U 盾。安装本扩展后，DSH 法制报告工作台就能借助您本机已登录的浏览器，帮您把统计数据自动取回并生成合规证据截图。</p>
+    <p style="margin-top:4px;"><strong>安全承诺：</strong>本扩展<strong>绝不会读取您的 U 盾私钥或密码</strong>；每次访问内网系统前都会弹窗请您核对地址并亲自点击「确定」后才会取数。</p>
+  </div>
+
+  <div class="section-title"><span class="step-pill slate">安装总览</span> 全程只需 5 步，一次安装长期有效</div>
+  <div class="flow-strip">
+    <div class="flow-node">
+      <div class="fn-num">STEP 1</div>
+      <div class="fn-title">选对并下载</div>
+      <div class="fn-desc">按所用浏览器<br>下载对应 zip 包</div>
+    </div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-node">
+      <div class="fn-num">STEP 2</div>
+      <div class="fn-title">解压到固定位置</div>
+      <div class="fn-desc">放到 D 盘等目录<br>以后切勿删除</div>
+    </div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-node">
+      <div class="fn-num">STEP 3</div>
+      <div class="fn-title">加载扩展程序</div>
+      <div class="fn-desc">开开发者模式<br>选择解压文件夹</div>
+    </div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-node">
+      <div class="fn-num">STEP 4</div>
+      <div class="fn-title">刷新检测连接</div>
+      <div class="fn-desc">刷新工作台看到<br>「已连接 1.0.0」</div>
+    </div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-node">
+      <div class="fn-num">STEP 5</div>
+      <div class="fn-title">插盾登录取数</div>
+      <div class="fn-desc">同浏览器登录<br>确认授权自动采集</div>
+    </div>
+  </div>
+
+  <div class="section-title"><span class="step-pill">准备步骤</span> 先看自己用的是哪种浏览器，别下错安装包</div>
+  <p style="font-size:9.2pt;color:#475569;margin-bottom:6px;">请用您平时登录 DSH 工作台和内网业务系统的浏览器，对照下表选择应该点击哪一个下载链接：</p>
+
+  <table class="guide-table">
+    <thead>
+      <tr>
+        <th style="width:27%;">您正在使用的浏览器</th>
+        <th style="width:29%;">在工作台点击哪个链接</th>
+        <th style="width:22%;">下载得到的文件名</th>
+        <th style="width:22%;">备注说明</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Google Chrome（谷歌浏览器）</strong><br><span style="color:#64748b;font-size:8.4pt;">常见彩色圆球图标，版本 ≥ 88</span></td>
+        <td><span class="btn-chip">下载 Chrome/Edge 扩展 (.zip)</span><br><span class="tag tag-green" style="margin-top:3px;">推荐首选</span></td>
+        <td><span class="code">dsh-legal-bridge-v3.zip</span></td>
+        <td>适配新版 Manifest V3，稳定性最好</td>
+      </tr>
+      <tr>
+        <td><strong>Microsoft Edge（微软浏览器）</strong><br><span style="color:#64748b;font-size:8.4pt;">Win10/Win11 自带蓝绿波浪图标</span></td>
+        <td><span class="btn-chip">下载 Chrome/Edge 扩展 (.zip)</span><br><span class="tag tag-green" style="margin-top:3px;">推荐首选</span></td>
+        <td><span class="code">dsh-legal-bridge-v3.zip</span></td>
+        <td>系统自带，无需另装浏览器</td>
+      </tr>
+      <tr>
+        <td><strong>360 极速 / 360 安全浏览器</strong><br><strong>奇安信可信浏览器 / 旧版 Chrome</strong><br><span style="color:#64748b;font-size:8.4pt;">内核版本低于 88 或内网定制版</span></td>
+        <td><span class="btn-chip">下载旧版兼容扩展 (.zip)</span><br><span class="tag tag-amber" style="margin-top:3px;">老旧内核专用</span></td>
+        <td><span class="code">dsh-legal-bridge-v2.zip</span></td>
+        <td>适配旧版 Manifest V2；360 需切换至「极速模式」</td>
+      </tr>
+      <tr>
+        <td><strong>独立 IE11 浏览器</strong><br><span style="color:#64748b;font-size:8.4pt;">带蓝色“e”图标的老系统专属</span></td>
+        <td><span class="tag tag-gray">无需安装本扩展</span></td>
+        <td>无</td>
+        <td>请直接查看 <strong>第 6 页</strong>「独立 IE11 应急补录」</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="box box-amber" style="margin-bottom:0;">
+    <div class="box-title">小贴士：拿不准该下哪一个怎么办？</div>
+    <p>先下载 <strong>「Chrome/Edge 扩展 (.zip)」</strong>（即 <span class="code">v3</span>）。如果第 3 步安装时浏览器提示“清单版本 3 不受支持 / Manifest version 3 is not supported”，删掉它改下 <strong>「旧版兼容扩展 (.zip)」</strong>（即 <span class="code">v2</span>）重新加载即可，完全不影响电脑安全。</p>
+  </div>
+
+  <div class="page-footer">
+    <span>DSH 法制报告工作台 · 客户端扩展安装教程</span>
+    <span>第 1 页 / 共 6 页</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 2 ==================== -->
+<div class="page">
+  <div class="page-header">
+    <span class="brand">DSH 浏览器扩展手动安装教程</span>
+    <span>第一步：下载安装包 &amp; 第二步：正确解压文件夹</span>
+  </div>
+
+  <div class="section-title"><span class="step-pill">第一步</span> 在工作台下载扩展压缩包</div>
+  <ol class="steps">
+    <li><span class="num-circle">1</span><div>打开 DSH 法制报告工作台，点击进入 <strong>「日报配置」</strong> 页面，找到页面顶部的 <strong>「客户端取数与截图引擎」</strong> 区域（如下图）。</div></li>
+    <li><span class="num-circle">2</span><div>按照第 1 页表格，点击蓝色链接 <span class="btn-chip">下载 Chrome/Edge 扩展 (.zip)</span> 或 <span class="btn-chip">下载旧版兼容扩展 (.zip)</span>，等待浏览器右上角（或左下角）提示下载完成。</div></li>
+  </ol>
+
+  <div class="diagram">
+    <svg viewBox="0 0 740 114" xmlns="http://www.w3.org/2000/svg">
+      <rect x="2" y="2" width="736" height="110" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="16" y="25" font-size="13" font-weight="700" fill="#0f172a">客户端取数与截图引擎</text>
+      <text x="16" y="54" font-size="11" fill="#475569">用户浏览器 U 盾 / IE 扩展 · 未连接</text>
+      <text x="200" y="54" font-size="11" fill="#475569">服务端 Chromium 截图引擎 · 可用</text>
+      <rect x="372" y="38" width="60" height="24" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="402" y="54" font-size="10.5" fill="#334155" text-anchor="middle">重新检测</text>
+
+      <!-- Highlight box around download links -->
+      <rect x="442" y="34" width="286" height="32" rx="5" fill="#eff6ff" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="4 2"/>
+      <text x="450" y="54" font-size="10" fill="#1d4ed8" text-decoration="underline">下载 Chrome/Edge 扩展 (.zip)</text>
+      <text x="598" y="54" font-size="10" fill="#1d4ed8" text-decoration="underline">下载旧版兼容扩展 (.zip)</text>
+
+      <!-- Callout arrow -->
+      <path d="M585 69 L585 88" stroke="#dc2626" stroke-width="1.8"/>
+      <polygon points="585,67 580,75 590,75" fill="#dc2626"/>
+      <text x="585" y="102" font-size="10.5" font-weight="700" fill="#dc2626" text-anchor="middle">点击这里下载对应的 .zip 压缩包</text>
+    </svg>
+    <div class="diagram-caption">图 1：在「日报配置」顶部的「客户端取数与截图引擎」处下载扩展包</div>
+  </div>
+
+  <div class="section-title"><span class="step-pill">第二步</span> 将压缩包解压到固定文件夹（最关键的一步！）</div>
+
+  <div class="box box-red">
+    <div class="box-title">千万注意这两点，90% 的安装失败都因为这里没做对：</div>
+    <p>1. <strong>必须先「解压缩」</strong>！不能直接选择 <span class="code">.zip</span> 压缩包安装，也不能只是双击进去看一眼。<br>
+    2. <strong>解压后不要删除、不要重命名、不要挪走这个文件夹！</strong>浏览器每次打开都要读取它，一旦删掉，扩展就会立刻失效。</p>
+  </div>
+
+  <ol class="steps">
+    <li><span class="num-circle">1</span><div>在电脑 D 盘（或 C 盘）新建一个专门存放扩展的固定文件夹，例如：<span class="code">D:\DSH扩展</span>（尽量不要放在桌面或「下载」目录，避免清理电脑时误删）。</div></li>
+    <li><span class="num-circle">2</span><div>把刚下载好的 <span class="code">dsh-legal-bridge-v3.zip</span>（或 <span class="code">v2.zip</span>）复制或剪切放进 <span class="code">D:\DSH扩展</span> 文件夹里。</div></li>
+    <li><span class="num-circle">3</span><div>用鼠标<strong>右键</strong>点击这个 <span class="code">.zip</span> 文件，在弹出的菜单中点击 <strong>「全部解压缩...」</strong>（如果装了 360 压缩、WinRAR 或 7-Zip，则点击 <strong>「解压到 dsh-legal-bridge-v3\」</strong>）。</div></li>
+    <li><span class="num-circle">4</span><div>解压完成后，双击进入生成的文件夹，<strong>核对里面是否正好能直接看到以下 4 个文件</strong>：</div></li>
+  </ol>
+
+  <div class="diagram">
+    <svg viewBox="0 0 680 182" xmlns="http://www.w3.org/2000/svg">
+      <!-- Left: Right-click menu illustration -->
+      <rect x="10" y="8" width="295" height="166" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+      <text x="24" y="28" font-size="11" font-weight="700" fill="#0f172a">① 右键解压示意图</text>
+      <!-- Zip icon row -->
+      <rect x="24" y="38" width="265" height="28" rx="4" fill="#dbeafe" stroke="#60a5fa"/>
+      <rect x="32" y="44" width="16" height="16" rx="2" fill="#f59e0b"/>
+      <text x="55" y="56" font-size="10.5" font-weight="600" fill="#1e293b">dsh-legal-bridge-v3.zip</text>
+      <!-- Context menu -->
+      <rect x="82" y="64" width="188" height="98" rx="5" fill="#ffffff" stroke="#94a3b8" stroke-width="1.1"/>
+      <text x="96" y="82" font-size="10" fill="#64748b">打开(O)</text>
+      <rect x="86" y="88" width="180" height="24" rx="3" fill="#fee2e2" stroke="#dc2626" stroke-width="1.3"/>
+      <text x="96" y="104" font-size="10.5" font-weight="700" fill="#b91c1c">全部解压缩(T)...  ← 点这里</text>
+      <text x="96" y="127" font-size="10" fill="#64748b">剪切 / 复制</text>
+      <text x="96" y="147" font-size="10" fill="#64748b">属性(R)</text>
+
+      <!-- Arrow between left and right -->
+      <path d="M312 90 L346 90" stroke="#1d4ed8" stroke-width="2.2"/>
+      <polygon points="352,90 342,84 342,96" fill="#1d4ed8"/>
+
+      <!-- Right: Correct extracted folder contents -->
+      <rect x="360" y="8" width="310" height="166" rx="7" fill="#f0fdf4" stroke="#86efac" stroke-width="1.4"/>
+      <text x="374" y="28" font-size="11" font-weight="700" fill="#047857">② 解压后的正确目录内容（核对这 4 个文件）</text>
+      <!-- Path bar -->
+      <rect x="374" y="37" width="282" height="22" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="383" y="52" font-size="10" fill="#334155">D:\DSH扩展\dsh-legal-bridge-v3</text>
+      <!-- 4 files -->
+      <rect x="374" y="66" width="282" height="24" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.2"/>
+      <text x="386" y="82" font-size="10.5" font-weight="700" fill="#14532d">manifest.json</text>
+      <text x="488" y="82" font-size="9.5" font-weight="700" fill="#15803d">← 必须能直接看到它！</text>
+
+      <text x="386" y="108" font-size="10" fill="#334155">background.js</text>
+      <text x="515" y="108" font-size="9" fill="#64748b">（后台取数脚本）</text>
+
+      <text x="386" y="128" font-size="10" fill="#334155">content.js</text>
+      <text x="515" y="128" font-size="9" fill="#64748b">（工作台通信脚本）</text>
+
+      <text x="386" y="148" font-size="10" fill="#334155">README.txt</text>
+      <text x="515" y="148" font-size="9" fill="#64748b">（文字安装说明）</text>
+
+      <text x="374" y="167" font-size="9.2" font-weight="700" fill="#047857">记住这个路径，下一步要选中「直接包含 manifest.json」的文件夹！</text>
+    </svg>
+    <div class="diagram-caption">图 2：右键全部解压缩，并确认文件夹内直接包含 manifest.json 等 4 个文件</div>
+  </div>
+
+  <div class="box box-blue" style="margin-bottom:0;">
+    <div class="box-title">避坑提醒：小心「套娃文件夹」</div>
+    <p>有时解压软件会多套一层目录，变成 <span class="code">D:\DSH扩展\dsh-legal-bridge-v3\dsh-legal-bridge-v3\manifest.json</span>。无论嵌套了几层，下一步在浏览器选文件夹时，<strong>只要认准“点进去就能直接看见 manifest.json”的那一层文件夹</strong>，就绝对不会选错！</p>
+  </div>
+
+  <div class="page-footer">
+    <span>DSH 法制报告工作台 · 客户端扩展安装教程</span>
+    <span>第 2 页 / 共 6 页</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 3 ==================== -->
+<div class="page">
+  <div class="page-header">
+    <span class="brand">DSH 浏览器扩展手动安装教程</span>
+    <span>第三步：在 Chrome / Edge 浏览器中手动加载扩展</span>
+  </div>
+
+  <div class="section-title"><span class="step-pill">第三步</span> 打开浏览器扩展管理页面并加载扩展</div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h4><span class="tag tag-blue">Google Chrome</span> 打开扩展页方法</h4>
+      <p><strong>方法 A（最快）：</strong>在浏览器最上方地址栏输入 <span class="code">chrome://extensions</span> 然后按键盘 <span class="kbd">Enter</span> 回车键。</p>
+      <p style="margin-top:4px;"><strong>方法 B（点菜单）：</strong>点右上角 <span class="kbd">⋮</span> →「扩展程序」→「管理扩展程序」。</p>
+    </div>
+    <div class="card">
+      <h4><span class="tag tag-blue">Microsoft Edge</span> 打开扩展页方法</h4>
+      <p><strong>方法 A（最快）：</strong>在浏览器最上方地址栏输入 <span class="code">edge://extensions</span> 然后按键盘 <span class="kbd">Enter</span> 回车键。</p>
+      <p style="margin-top:4px;"><strong>方法 B（点菜单）：</strong>点右上角 <span class="kbd">…</span> →「扩展」→「管理扩展」。</p>
+    </div>
+  </div>
+
+  <div class="diagram">
+    <svg viewBox="0 0 680 285" xmlns="http://www.w3.org/2000/svg">
+      <!-- Browser Chrome Window Mockup -->
+      <rect x="4" y="4" width="672" height="277" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.3"/>
+      <!-- Top tab bar -->
+      <path d="M4 12 Q4 4 12 4 L668 4 Q676 4 676 12 L676 32 L4 32 Z" fill="#e2e8f0"/>
+      <circle cx="22" cy="18" r="5" fill="#ef4444"/>
+      <circle cx="38" cy="18" r="5" fill="#f59e0b"/>
+      <circle cx="54" cy="18" r="5" fill="#10b981"/>
+      <rect x="74" y="9" width="132" height="23" rx="6" fill="#ffffff"/>
+      <text x="90" y="24" font-size="10.5" font-weight="600" fill="#1e293b">扩展程序</text>
+
+      <!-- Address bar -->
+      <rect x="4" y="32" width="672" height="34" fill="#f8fafc" stroke-bottom="#cbd5e1"/>
+      <line x1="4" y1="66" x2="676" y2="66" stroke="#e2e8f0" stroke-width="1"/>
+      <rect x="64" y="38" width="520" height="22" rx="11" fill="#ffffff" stroke="#2563eb" stroke-width="1.4"/>
+      <text x="78" y="53" font-size="10.5" font-family="Consolas, monospace" font-weight="700" fill="#1d4ed8">chrome://extensions</text>
+      <text x="235" y="53" font-size="9.5" fill="#64748b">（Edge 浏览器输入 edge://extensions）</text>
+
+      <!-- Extensions Page Header -->
+      <rect x="4" y="66" width="672" height="42" fill="#ffffff"/>
+      <text x="22" y="92" font-size="14" font-weight="700" fill="#0f172a">扩展程序</text>
+
+      <!-- Step 1 Callout: Developer Mode toggle (top right) -->
+      <rect x="515" y="74" width="148" height="28" rx="6" fill="#fef2f2" stroke="#dc2626" stroke-width="1.8"/>
+      <text x="526" y="92" font-size="11" font-weight="700" fill="#0f172a">开发者模式</text>
+      <!-- Blue toggle ON -->
+      <rect x="615" y="80" width="36" height="16" rx="8" fill="#2563eb"/>
+      <circle cx="643" cy="88" r="6" fill="#ffffff"/>
+      <!-- Red badge 1 -->
+      <circle cx="515" cy="74" r="10" fill="#dc2626"/>
+      <text x="515" y="78" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+
+      <!-- Toolbar row (Load Unpacked) -->
+      <rect x="4" y="108" width="672" height="42" fill="#f8fafc"/>
+      <line x1="4" y1="108" x2="676" y2="108" stroke="#e2e8f0"/>
+      <line x1="4" y1="150" x2="676" y2="150" stroke="#e2e8f0"/>
+
+      <!-- Step 2 Callout: Load unpacked button -->
+      <rect x="20" y="115" width="166" height="28" rx="5" fill="#eff6ff" stroke="#dc2626" stroke-width="1.8"/>
+      <text x="103" y="133" font-size="11" font-weight="700" fill="#1d4ed8" text-anchor="middle">加载已解压的扩展程序</text>
+      <circle cx="20" cy="115" r="10" fill="#dc2626"/>
+      <text x="20" y="119" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+
+      <rect x="200" y="116" width="112" height="26" rx="5" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="256" y="133" font-size="10.5" fill="#94a3b8" text-anchor="middle">打包扩展程序</text>
+      <rect x="322" y="116" width="64" height="26" rx="5" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="354" y="133" font-size="10.5" fill="#94a3b8" text-anchor="middle">更新</text>
+
+      <!-- Edge note inside mockup -->
+      <text x="404" y="133" font-size="9.5" fill="#b45309">注：Edge 开关在页面左侧栏下方，按钮叫「加载解压缩的扩展」</text>
+
+      <!-- Left bottom: Step 4 Installed card -->
+      <rect x="22" y="166" width="320" height="102" rx="8" fill="#ffffff" stroke="#16a34a" stroke-width="1.8"/>
+      <circle cx="22" cy="166" r="10" fill="#059669"/>
+      <text x="22" y="170" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+      <rect x="38" y="180" width="34" height="34" rx="7" fill="#dbeafe" stroke="#3b82f6"/>
+      <text x="55" y="202" font-size="13" font-weight="700" fill="#1d4ed8" text-anchor="middle">DSH</text>
+      <text x="82" y="194" font-size="11.5" font-weight="700" fill="#0f172a">DSH 法制报告用户端取数</text>
+      <text x="242" y="194" font-size="10" fill="#64748b">1.0.0</text>
+      <text x="82" y="212" font-size="9.5" fill="#64748b">已加载位置：D:\DSH扩展\dsh-legal-bridge-v3</text>
+      <rect x="38" y="232" width="52" height="22" rx="4" fill="#f8fafc" stroke="#cbd5e1"/>
+      <text x="64" y="247" font-size="9.5" fill="#475569" text-anchor="middle">详细信息</text>
+      <rect x="98" y="232" width="44" height="22" rx="4" fill="#f8fafc" stroke="#cbd5e1"/>
+      <text x="120" y="247" font-size="9.5" fill="#475569" text-anchor="middle">移除</text>
+      <!-- Toggle ON -->
+      <rect x="290" y="235" width="36" height="16" rx="8" fill="#2563eb"/>
+      <circle cx="318" cy="243" r="6" fill="#ffffff"/>
+      <text x="282" y="247" font-size="9.5" font-weight="700" fill="#059669" text-anchor="end">确认已开启 →</text>
+
+      <!-- Right bottom: Step 3 Folder Picker Popup -->
+      <rect x="366" y="166" width="294" height="102" rx="7" fill="#f8fafc" stroke="#2563eb" stroke-width="1.5"/>
+      <circle cx="366" cy="166" r="10" fill="#dc2626"/>
+      <text x="366" y="170" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+      <text x="382" y="185" font-size="10.5" font-weight="700" fill="#0f172a">选择扩展程序目录（弹窗）</text>
+      <rect x="380" y="194" width="266" height="24" rx="4" fill="#dbeafe" stroke="#3b82f6"/>
+      <text x="390" y="210" font-size="10" font-weight="700" fill="#1e3a8a">📁 dsh-legal-bridge-v3（内含 manifest.json）</text>
+      <text x="382" y="234" font-size="9.2" fill="#475569">单击选中此文件夹，然后点右下角蓝色按钮：</text>
+      <rect x="556" y="240" width="90" height="22" rx="4" fill="#2563eb"/>
+      <text x="601" y="255" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">选择文件夹</text>
+    </svg>
+    <div class="diagram-caption">图 3：浏览器扩展管理页完整操作步骤（按红圈 ① → ② → ③ → 绿圈 ④ 依次操作）</div>
+  </div>
+
+  <ol class="steps">
+    <li><span class="num-circle red">1</span><div><strong>打开「开发者模式」开关：</strong>Chrome 在页面<strong>右上角</strong>，Edge 在页面<strong>左侧栏下方</strong>。用鼠标点一下开关，让它变成<strong>蓝色开启状态</strong>。</div></li>
+    <li><span class="num-circle red">2</span><div><strong>点击加载按钮：</strong>开启后页面上方会出现新按钮——Chrome 点击 <span class="btn-chip">加载已解压的扩展程序</span>，Edge 点击 <span class="btn-chip">加载解压缩的扩展</span>。</div></li>
+    <li><span class="num-circle red">3</span><div><strong>选中正确文件夹：</strong>在弹出的窗口中找到第二步解压出来的目录（确认里面直接有 <span class="code">manifest.json</span>），单击选中它，再点击右下角 <span class="btn-chip">选择文件夹</span>。</div></li>
+    <li><span class="num-circle green">4</span><div><strong>确认安装成功：</strong>页面上出现 <strong>「DSH 法制报告用户端取数 1.0.0」</strong> 卡片，且右下角开关为<strong>开启状态</strong>，即表示浏览器端已装好！</div></li>
+  </ol>
+
+  <div class="box box-amber" style="margin-bottom:0;">
+    <div class="box-title">Edge / Chrome 弹窗提示怎么点？</div>
+    <p>Edge 浏览器加载完或下次重启时，右上角可能会弹出黄色提示“请停用以开发人员模式运行的扩展”。这是微软对手动安装扩展的正常提醒，请点 <strong>「取消」</strong> 或右上角 <strong>「×」</strong> 关闭即可，<strong>不要点“停用”</strong>，否则扩展会被关掉。</p>
+  </div>
+
+  <div class="page-footer">
+    <span>DSH 法制报告工作台 · 客户端扩展安装教程</span>
+    <span>第 3 页 / 共 6 页</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 4 ==================== -->
+<div class="page">
+  <div class="page-header">
+    <span class="brand">DSH 浏览器扩展手动安装教程</span>
+    <span>国产浏览器安装补充 &amp; 第四步：刷新并验证连接</span>
+  </div>
+
+  <div class="section-title"><span class="step-pill amber">补充指引</span> 使用 360 极速 / 360 安全 / 奇安信可信浏览器的安装方法</div>
+
+  <div class="box box-amber">
+    <div class="box-title">国产双核浏览器安装前，先确认 2 件事：</div>
+    <p>1. <strong>选对压缩包：</strong>请务必下载工作台上的 <strong>「下载旧版兼容扩展 (.zip)」</strong>（文件名为 <span class="code">dsh-legal-bridge-v2.zip</span>）并解压到固定文件夹。<br>
+    2. <strong>切换到极速模式：</strong>看浏览器地址栏最右侧的小图标——显示 <strong>闪电图标 ⚡</strong> 才是极速模式；如果显示蓝色字母 <strong>e</strong>（兼容模式），请用鼠标点一下切换为「极速模式」。</p>
+  </div>
+
+  <ol class="steps">
+    <li><span class="num-circle amber">1</span><div>在浏览器地址栏输入 <span class="code">chrome://extensions</span> 并按回车（360 安全浏览器也可输入 <span class="code">se://extensions</span>）。</div></li>
+    <li><span class="num-circle amber">2</span><div>打开页面右上角的 <strong>「开发者模式」</strong> 勾选框或开关。</div></li>
+    <li><span class="num-circle amber">3</span><div>点击页面上方出现的 <strong>「加载已解压的扩展程序」</strong>，选中解压后包含 <span class="code">manifest.json</span> 的文件夹并确定。</div></li>
+    <li><span class="num-circle amber">4</span><div>若浏览器弹出风险确认提示，确认扩展名称为 <strong>「DSH 法制报告用户端取数」</strong> 后选择 <strong>「保留 / 启用」</strong>。</div></li>
+  </ol>
+
+  <div class="section-title" style="margin-top:12px;"><span class="step-pill green">第四步</span> 刷新工作台网页并验证「已连接」</div>
+  <p style="font-size:9.3pt;color:#475569;margin-bottom:8px;">扩展刚刚装进浏览器，工作台页面还不知道已经装好了，<strong>必须刷新一次网页</strong>才能识别到新扩展！</p>
+
+  <ol class="steps">
+    <li><span class="num-circle green">1</span><div>切换回打开 <strong>DSH 法制报告工作台</strong> 的标签页（确保和刚装扩展的是<strong>同一个浏览器</strong>）。</div></li>
+    <li><span class="num-circle green">2</span><div>按键盘左上角的 <span class="kbd">F5</span> 键（或点击浏览器地址栏左侧的刷新图标 <strong>↻</strong>），重新加载工作台网页。</div></li>
+    <li><span class="num-circle green">3</span><div>进入 <strong>「日报配置」</strong> → 找到顶部的 <strong>「客户端取数与截图引擎」</strong> → 点击 <span class="btn-chip">重新检测</span> 按钮。</div></li>
+    <li><span class="num-circle green">4</span><div>看到文字变为 <strong>「用户浏览器 U 盾 / IE 扩展 · 已连接 1.0.0」</strong>，恭喜您，安装已全部完成！</div></li>
+  </ol>
+
+  <div class="diagram">
+    <svg viewBox="0 0 680 142" xmlns="http://www.w3.org/2000/svg">
+      <!-- Before box -->
+      <rect x="10" y="10" width="290" height="122" rx="7" fill="#fef2f2" stroke="#fca5a5"/>
+      <text x="24" y="30" font-size="11" font-weight="700" fill="#b91c1c">安装前 / 未刷新页面时</text>
+      <rect x="24" y="42" width="262" height="62" rx="5" fill="#ffffff" stroke="#e2e8f0"/>
+      <text x="34" y="61" font-size="11" font-weight="700" fill="#0f172a">客户端取数与截图引擎</text>
+      <text x="34" y="83" font-size="10.5" fill="#dc2626" font-weight="700">用户浏览器 U 盾 / IE 扩展 · 未连接</text>
+      <text x="24" y="121" font-size="9.2" fill="#7f1d1d">状态为「未连接」时无法调用本机 U 盾会话</text>
+
+      <!-- Middle Arrow -->
+      <rect x="309" y="48" width="62" height="36" rx="6" fill="#eff6ff" stroke="#3b82f6"/>
+      <text x="340" y="64" font-size="9.5" font-weight="700" fill="#1d4ed8" text-anchor="middle">按 F5 刷新</text>
+      <text x="340" y="77" font-size="9" font-weight="700" fill="#1d4ed8" text-anchor="middle">+ 重新检测</text>
+      <path d="M300 66 L308 66 M372 66 L380 66" stroke="#2563eb" stroke-width="2"/>
+      <polygon points="384,66 376,61 376,71" fill="#2563eb"/>
+
+      <!-- After box -->
+      <rect x="386" y="10" width="284" height="122" rx="7" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5"/>
+      <text x="400" y="30" font-size="11" font-weight="700" fill="#047857">安装成功后的正常状态 ✓</text>
+      <rect x="400" y="42" width="256" height="62" rx="5" fill="#ffffff" stroke="#86efac"/>
+      <text x="410" y="61" font-size="11" font-weight="700" fill="#0f172a">客户端取数与截图引擎</text>
+      <text x="410" y="83" font-size="10.5" fill="#059669" font-weight="700">用户浏览器 U 盾 / IE 扩展 · 已连接 1.0.0</text>
+      <text x="400" y="121" font-size="9.2" fill="#065f46">显示「已连接 1.0.0」即可开始日常采数！</text>
+    </svg>
+    <div class="diagram-caption">图 4：刷新工作台并点击「重新检测」后，状态变为「已连接 1.0.0」即成功</div>
+  </div>
+
+  <div class="box box-green" style="margin-bottom:0;">
+    <div class="box-title">小提醒：下次开机还需要重新安装吗？</div>
+    <p><strong>不需要！</strong>只要您不删除第二步解压出来的文件夹，也不手动移除扩展，以后每天开机打开浏览器就可以直接使用，一劳永逸。</p>
+  </div>
+
+  <div class="page-footer">
+    <span>DSH 法制报告工作台 · 客户端扩展安装教程</span>
+    <span>第 4 页 / 共 6 页</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 5 ==================== -->
+<div class="page">
+  <div class="page-header">
+    <span class="brand">DSH 浏览器扩展手动安装教程</span>
+    <span>第五步：日常插入 U 盾采集数据的标准操作流程</span>
+  </div>
+
+  <div class="section-title"><span class="step-pill">第五步</span> 每天生成法制日报时的 4 步操作</div>
+  <p style="font-size:9.3pt;color:#475569;margin-bottom:8px;">扩展安装完成后，日常需要采集 U 盾老旧业务系统数据时，请按以下顺序操作：</p>
+
+  <ol class="steps">
+    <li><span class="num-circle">1</span><div><strong>插入物理 U 盾：</strong>将您的个人物理 U 盾（数字证书 Key）插入电脑 USB 接口，确认 U 盾指示灯正常亮起、证书驱动就绪。</div></li>
+    <li><span class="num-circle">2</span><div><strong>在同一个浏览器登录老旧业务系统：</strong>在<strong>装了本扩展的同一个浏览器</strong>里新建一个标签页，打开老旧内网业务系统并用 U 盾登录进去。<strong>登录成功后请保持该标签页不要关闭</strong>，也不要切到别的浏览器去登录。</div></li>
+    <li><span class="num-circle">3</span><div><strong>回到 DSH 工作台点击生成日报（或单点测试）：</strong>当工作台首次通过您的浏览器向该内网系统发请求时，浏览器顶部会弹出安全确认框（如下图）。请核对一下弹窗里显示的「工作台」地址和「接口」地址确为本单位系统，然后点击 <span class="btn-chip">确定</span>。</div></li>
+    <li><span class="num-circle">4</span><div><strong>自动获取数据并生成静态页证据截图：</strong>点击确定后，工作台会自动读取当日数据、填充合规证据截图并写入法制日报。在当前工作台页面关闭之前，对同一接口再次取数不会重复弹窗。</div></li>
+  </ol>
+
+  <div class="diagram">
+    <svg viewBox="0 0 680 186" xmlns="http://www.w3.org/2000/svg">
+      <!-- Dimmed browser background -->
+      <rect x="6" y="6" width="668" height="174" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+      <text x="20" y="23" font-size="10" fill="#64748b">DSH 法制报告工作台（浏览器页面）</text>
+
+      <!-- Modal Confirm Dialog -->
+      <rect x="108" y="32" width="464" height="138" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+      <text x="128" y="54" font-size="11.5" font-weight="700" fill="#0f172a">工作台安全提示（确认授权）</text>
+      <text x="128" y="76" font-size="10" fill="#334155">仅允许可信的 DSH 工作台取数。允许此页面在关闭前使用您的登录身份</text>
+      <text x="128" y="92" font-size="10" fill="#334155">访问以下系统？</text>
+      <text x="128" y="111" font-size="9.5" font-family="Consolas, monospace" fill="#1d4ed8">工作台：http://工作台地址/api/legal-report/client-bridge</text>
+      <text x="128" y="126" font-size="9.5" font-family="Consolas, monospace" fill="#0f766e">接口：POST http://老旧业务系统地址/统计接口路径</text>
+
+      <!-- Buttons -->
+      <rect x="434" y="136" width="60" height="24" rx="5" fill="#2563eb" stroke="#dc2626" stroke-width="1.8"/>
+      <text x="464" y="152" font-size="10.5" font-weight="700" fill="#ffffff" text-anchor="middle">确定</text>
+      <rect x="502" y="136" width="56" height="24" rx="5" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="530" y="152" font-size="10.5" fill="#475569" text-anchor="middle">取消</text>
+
+      <!-- Callout text -->
+      <text x="424" y="152" font-size="10" font-weight="700" fill="#dc2626" text-anchor="end">核对无误后点这里 →</text>
+    </svg>
+    <div class="diagram-caption">图 5：首次采数时浏览器弹出的安全确认框，核对地址无误后点击「确定」即可</div>
+  </div>
+
+  <div class="section-title"><span class="step-pill slate">遇到登录超时怎么办</span> 采数中途弹出 U 盾提示框的操作</div>
+  <div class="box box-blue">
+    <div class="box-title">如果工作台弹出提示「请在本机浏览器使用 U 盾登录后重试」：</div>
+    <p>这说明老旧业务系统还没登录，或者长时间没操作自动退出了。请按这 3 步快速恢复：</p>
+    <p style="margin-top:4px;"><strong>① 切到老旧系统标签页</strong>（或新开一个标签页打开该系统） → <strong>② 重新插入 U 盾并完成登录</strong>（保持页面开着别关） → <strong>③ 切回 DSH 工作台弹窗</strong>，点击蓝色按钮 <span class="btn-chip">已就绪，重新请求接口</span>，系统会立刻接着采集，无需重新跑整份日报！</p>
+  </div>
+
+  <div class="grid-2" style="margin-bottom:0;">
+    <div class="card">
+      <h4><span class="tag tag-green">正确做法 ✓</span></h4>
+      <p>• 工作台和老旧系统在<strong>同一个浏览器</strong>的不同标签页中打开。</p>
+      <p>• 采集期间保持老旧系统标签页处于已登录状态。</p>
+      <p>• 若单位内网配置了「已登录标签页上下文」，按规则停留在对应的统计页面即可。</p>
+    </div>
+    <div class="card">
+      <h4><span class="tag tag-red">常见误区 ✗</span></h4>
+      <p>• 在 Chrome 里打开工作台，却在 360 或 IE 里登录老旧系统（跨浏览器登录信息无法共享）。</p>
+      <p>• 弹出授权确认框时不小心点了「取消」（再点一次「重新请求接口」即可重新弹出）。</p>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <span>DSH 法制报告工作台 · 客户端扩展安装教程</span>
+    <span>第 5 页 / 共 6 页</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 6 ==================== -->
+<div class="page">
+  <div class="page-header">
+    <span class="brand">DSH 浏览器扩展手动安装教程</span>
+    <span>第六步：常见问题排查（FAQ）与独立 IE11 应急补录</span>
+  </div>
+
+  <div class="section-title"><span class="step-pill slate">常见问题排查</span> 遇到报错照这里一招解决</div>
+
+  <div class="faq-list">
+    <div class="faq-item">
+      <div class="faq-q"><span>Q1.</span>选择文件夹时提示「无法加载扩展程序，清单文件缺失或不可读取」？</div>
+      <div class="faq-a"><strong>原因与解决：</strong>选错文件夹层级了。请先打开您要选的文件夹看一眼，<strong>必须正好能直接看到 <span class="code">manifest.json</span> 文件的那一层</strong>才是正确的目录（常见错误是选成了外层套娃文件夹，或者还没解压就直接选了 .zip 文件）。</div>
+    </div>
+    <div class="faq-item">
+      <div class="faq-q"><span>Q2.</span>加载时提示「Manifest version 3 is not supported / 清单版本 3 不受支持」？</div>
+      <div class="faq-a"><strong>原因与解决：</strong>您当前浏览器版本较旧。请回到工作台改点 <strong>「下载旧版兼容扩展 (.zip)」</strong>（<span class="code">v2</span> 版本），解压后再重新加载即可。</div>
+    </div>
+    <div class="faq-item">
+      <div class="faq-q"><span>Q3.</span>明明装好了，工作台还是显示「用户浏览器 U 盾 / IE 扩展 · 未连接」？</div>
+      <div class="faq-a"><strong>三步排查：</strong>① 先在工作台页面按 <span class="kbd">F5</span> <strong>刷新网页</strong>，再点「重新检测」；② 打开 <span class="code">chrome://extensions</span>（或 <span class="code">edge://extensions</span>）确认扩展卡片右下角开关是<strong>蓝色开启状态</strong>；③ 确认工作台和扩展是在<strong>同一个浏览器</strong>里。</div>
+    </div>
+    <div class="faq-item">
+      <div class="faq-q"><span>Q4.</span>昨天还好好的，今天开机扩展突然不见了或提示文件不存在？</div>
+      <div class="faq-a"><strong>原因与解决：</strong>第二步解压出来的文件夹被误删、移动或改名了。请重新下载并解压到一个<strong>固定不动的目录</strong>（如 <span class="code">D:\DSH扩展\</span>），重新加载一次，以后不要动这个文件夹。</div>
+    </div>
+    <div class="faq-item">
+      <div class="faq-q"><span>Q5.</span>公司/单位电脑的「开发者模式」按钮是灰色的，点不动怎么办？</div>
+      <div class="faq-a"><strong>原因与解决：</strong>这是单位统一下发的浏览器安全组策略限制。请联系本单位信息科 / 网信运维人员协助放开，或者先使用下方「应急补录」功能完成当日日报。</div>
+    </div>
+    <div class="faq-item">
+      <div class="faq-q"><span>Q6.</span>360 浏览器装不上，或者装了之后工作台检测不到？</div>
+      <div class="faq-a"><strong>原因与解决：</strong>① 确认地址栏右侧已切换到 <strong>闪电图标 ⚡（极速模式）</strong>，不要用兼容模式；② 确认安装的是 <strong>「旧版兼容扩展 (.zip)」</strong>；③ 装完后刷新工作台网页再点「重新检测」。</div>
+    </div>
+  </div>
+
+  <div class="section-title" style="margin-top:6px;"><span class="step-pill amber">应急方案</span> 仅支持独立 IE11 / ActiveX 老系统的「应急补录」方法</div>
+  <div class="box box-amber" style="margin-bottom:8px;">
+    <div class="box-title">极少数老系统只能在独立的 IE11 浏览器里打开？不用慌，同样能出日报与截图！</div>
+    <p>独立 IE11 无法加载 Chrome/Edge 扩展，也无法共享会话。当工作台提示取数失败并弹出窗口时：</p>
+    <p style="margin-top:4px;">1. 在弹窗下方点击展开 <strong>「粘贴接口返回数据（应急补录并生成静态页截图）」</strong>。<br>
+    2. 在 IE11 登录老旧系统后，按技术支持指引复制统计接口返回的 JSON、HTML 表格或 DWR 文本（<strong>切勿粘贴登录密码或证书信息</strong>）。<br>
+    3. 粘贴到输入框后点击 <span class="btn-chip">补录并生成截图</span>，工作台将自动识别统计指标、填入日报正文并生成规范的静态页证据截图。</p>
+  </div>
+
+  <div class="box box-green" style="margin-bottom:0;">
+    <div class="box-title">仍未解决？联系技术支持时请提供以下 3 条信息</div>
+    <p>1. 您使用的<strong>浏览器名称及版本号</strong>（如 Edge 120 / 360 极速）；2. 扩展管理页截图（确认是否已开启）；3. 工作台「客户端取数与截图引擎」区域的状态提示截图。信息科人员可据此 1 分钟为您定位。</p>
+  </div>
+
+  <div class="page-footer">
+    <span>DSH 法制报告工作台 · 客户端扩展安装教程</span>
+    <span>第 6 页 / 共 6 页</span>
+  </div>
+</div>
+
+</body>
+</html>

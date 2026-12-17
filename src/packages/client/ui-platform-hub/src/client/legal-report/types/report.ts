@@ -258,6 +258,7 @@ export interface UKeyBridgePrompt {
   errorMsg: string
   extensionDownloadUrl: string
   legacyExtensionDownloadUrl: string
+  installGuidePdfUrl?: string | undefined
 }
 
 /** User-selected recovery for a failed local request. */

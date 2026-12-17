@@ -51,7 +51,7 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve }
 }
 
-async function harness(options: { systemDocuments?: boolean } = {}) {
+async function harness(options: { systemDocuments?: boolean; initializeDefaultOnStartup?: boolean } = {}) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-workspace-controller-')))
   tempDirs.push(root)
   const ctx = new Context()
@@ -71,7 +71,10 @@ async function harness(options: { systemDocuments?: boolean } = {}) {
     resources: { register: vi.fn(() => dispose) },
   } as never)
   new RemoteAccessService(ctx)
-  const controller = new WorkspaceController(ctx, options.systemDocuments === true ? {} : { documentsDirectory: root })
+  const controller = new WorkspaceController(ctx, {
+    ...(options.systemDocuments === true ? {} : { documentsDirectory: root }),
+    initializeDefaultOnStartup: options.initializeDefaultOnStartup ?? false,
+  })
   return { controller, ctx, root, storageDomain }
 }
 
@@ -594,11 +597,55 @@ describe('first-use Remote', () => {
     const { controller, ctx, root } = await harness()
     const signal = new AbortController().signal
     const result = await controller.initializeDefault(signal)
-    expect(result!.workspace.path).toBe(join(root, 'deepseek-harness', DEFAULT_WORKSPACE_DIRECTORY))
+    expect(result!.workspace.path).toBe(join(root, 'platform', DEFAULT_WORKSPACE_DIRECTORY))
     expect(result!.workspace.title).toBe(DEFAULT_WORKSPACE_DIRECTORY)
     expect(existsSync(result!.workspace.path)).toBe(true)
     expect(ctx.sessions.list()).toEqual([])
     expect(await controller.initializeDefault(signal)).toEqual(result)
+  })
+
+  it('proactively initializes the default Workspace on Host startup by default', async () => {
+    expect(WorkspaceController.Config({}).initializeDefaultOnStartup).toBe(true)
+    const { controller, ctx, root } = await harness({ initializeDefaultOnStartup: true })
+    await vi.waitFor(() => {
+      expect(ctx.workspaceRegistry.list()).toHaveLength(1)
+    })
+    const created = ctx.workspaceRegistry.list()[0]!
+    expect(created.path).toBe(join(root, 'platform', DEFAULT_WORKSPACE_DIRECTORY))
+    expect(created.title).toBe(DEFAULT_WORKSPACE_DIRECTORY)
+    expect(existsSync(created.path)).toBe(true)
+    expect(ctx.sessions.list()).toEqual([])
+    await expect(controller.initializeDefault(new AbortController().signal))
+      .resolves.toMatchObject({ workspace: { workspaceId: created.id, path: created.path } })
+  })
+
+  it('logs and survives when startup default Workspace initialization fails', async () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-workspace-controller-')))
+    tempDirs.push(root)
+    const ctx = new Context()
+    roots.push(ctx)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(Storage)
+    ctx.storage.backend.register('memory', new MemoryStorageBackend())
+    const storageDomain = new DomainFacility(ctx, { backend: 'memory', routes: {} })
+    ctx.storage.mount('domain', storageDomain)
+    ctx.provide('storageDomain', storageDomain)
+    ctx.provide('sessionPersistence', { list: () => Promise.resolve([]) } as never)
+    await ctx.plugin(WorkspaceRegistry)
+    const dispose = (): void => {}
+    ctx.provide('typert', {
+      lookups: { configure: () => dispose },
+      contexts: { configureHost: () => dispose },
+      resources: { register: vi.fn(() => dispose) },
+    } as never)
+    new RemoteAccessService(ctx)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    vi.spyOn(ctx.workspaceRegistry, 'initializeDefault').mockRejectedValueOnce(new Error('disk full'))
+    new WorkspaceController(ctx, { documentsDirectory: root })
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith('default Workspace startup initialization failed: %s', expect.any(Error))
+    })
+    expect(ctx.workspaceRegistry.list()).toEqual([])
   })
 
   it('skips ineligible first use and propagates preparation failures', async () => {

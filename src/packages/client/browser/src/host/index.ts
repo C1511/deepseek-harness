@@ -16,14 +16,16 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-attachment'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
-import { ROUTE_PROFILE, ROUTE_STATUS, ROUTE_VIEWS, WS_PATH, encodeScreencastFrame, normalizeAddress, type ClientFrame, type ServerFrame, type StatusPayload } from '../shared/protocol.ts'
+import { ROUTE_PROFILE, ROUTE_STATUS, ROUTE_VIEWS, WS_CLOSE_REASSIGNED, WS_PATH, encodeScreencastFrame, normalizeAddress, type BrowserEventFrame, type ClientFrame, type ServerFrame, type StatusPayload } from '../shared/protocol.ts'
 import { discoverExecutable, LaunchError } from './launcher.ts'
 import { existsSync } from 'node:fs'
 import { LegalBridge } from './legal-bridge.ts'
 import { collectPage, type CollectRequest } from './legal-collect.ts'
 import { extensionZip } from './legal-extension.ts'
+import { extensionInstallGuidePdf } from './legal-install-guide-pdf.ts'
 import { renderStatic } from './legal-render.ts'
 import { registerTools } from './tools.ts'
+import { SharedBrowserRuntime } from './runtime.ts'
 import { BrowserSession } from './session.ts'
 import { createProfiles } from './profiles.ts'
 import { adoptOrphans } from './orphans.ts'
@@ -42,8 +44,10 @@ export interface Config {
   height: number
   /** JPEG quality of the mirror. Editable from the plugin page. */
   quality: Volatile<number>
-  /** Concurrent browser sessions allowed on this Host. */
+  /** Concurrent browser processes allowed on this Host. */
   maxSessions: number
+  /** Concurrent session tab groups allowed to share one browser process. */
+  maxTabsPerBrowser: number
   /** Idle time before a human takeover lapses; 0 never lapses. Editable from the plugin page. */
   humanIdleMs: Volatile<number>
   /** Close a browser nobody is watching after this long; 0 never closes it. Editable from the plugin page. */
@@ -66,6 +70,7 @@ export const Config = Schema.object({
   quality: Schema.number().min(20).max(95).default(62).volatile()
     .description('Mirror JPEG quality: lower is faster, higher is sharper'),
   maxSessions: Schema.number().min(1).max(8).default(2).description('Concurrent browsers'),
+  maxTabsPerBrowser: Schema.number().min(1).max(32).default(8).description('Concurrent session tab groups sharing one browser'),
   humanIdleMs: Schema.number().min(0).default(600000).volatile()
     .description('Milliseconds before a forgotten human takeover lapses; 0 never lapses'),
   idleTimeoutMs: Schema.number().min(0).default(300000).volatile()
@@ -77,6 +82,82 @@ export const Config = Schema.object({
 /** Per-Agent state this plugin owns. */
 interface Entry {
   readonly session: BrowserSession
+  readonly runtimeKey: string
+  readonly profileRoot: string
+}
+
+/** Minimal session metadata inspected when choosing an eviction victim. */
+export interface EvictionCandidate {
+  readonly agentId: string
+  readonly isBusy: boolean
+  readonly allowsAgent: boolean
+  readonly watchers: number
+  readonly lastActivity: number
+}
+
+/** Shared Chromium runtime metadata inspected when choosing a browser process to evict. */
+export interface RuntimeEvictionCandidate {
+  readonly runtimeKey: string
+  readonly sessions: readonly EvictionCandidate[]
+}
+
+/**
+ * Choose an idle, non-human-controlled browser session to reclaim when at capacity.
+ * Prefers sessions with no active viewer, then least recently active.
+ * @param candidates - Currently tracked sessions.
+ * @param excludeAgentId - Requesting Agent id that must not be evicted.
+ * @returns The agentId to evict, or `undefined` when every running session is busy or human-controlled.
+ */
+export function selectEvictionCandidate(
+  candidates: Iterable<EvictionCandidate>,
+  excludeAgentId: string,
+): string | undefined {
+  let best: EvictionCandidate | undefined
+  for (const candidate of candidates) {
+    if (candidate.agentId === excludeAgentId) continue
+    if (candidate.isBusy || !candidate.allowsAgent) continue
+    if (best === undefined) {
+      best = candidate
+      continue
+    }
+    const candidateWatched = candidate.watchers > 0 ? 1 : 0
+    const bestWatched = best.watchers > 0 ? 1 : 0
+    if (candidateWatched < bestWatched
+      || (candidateWatched === bestWatched && candidate.lastActivity < best.lastActivity)) {
+      best = candidate
+    }
+  }
+  return best?.agentId
+}
+
+/**
+ * Choose an idle, non-human-controlled shared browser runtime to reclaim when at process capacity.
+ * A runtime is evictable only when every session attached to it is idle and not human-controlled.
+ * @param candidates - Currently tracked runtimes and their attached sessions.
+ * @param excludeRuntimeKey - Requesting runtime key that must not be evicted.
+ * @returns The runtimeKey to evict, or `undefined` when every runtime has active work.
+ */
+export function selectRuntimeEvictionCandidate(
+  candidates: Iterable<RuntimeEvictionCandidate>,
+  excludeRuntimeKey: string,
+): string | undefined {
+  let bestKey: string | undefined
+  let bestWatched = Number.POSITIVE_INFINITY
+  let bestActivity = Number.POSITIVE_INFINITY
+  for (const candidate of candidates) {
+    if (candidate.runtimeKey === excludeRuntimeKey) continue
+    if (candidate.sessions.some((s) => s.isBusy || !s.allowsAgent)) continue
+    const watched = candidate.sessions.some((s) => s.watchers > 0) ? 1 : 0
+    const activity = candidate.sessions.reduce((latest, s) => Math.max(latest, s.lastActivity), 0)
+    if (bestKey === undefined
+      || watched < bestWatched
+      || (watched === bestWatched && activity < bestActivity)) {
+      bestKey = candidate.runtimeKey
+      bestWatched = watched
+      bestActivity = activity
+    }
+  }
+  return bestKey
 }
 
 /** Version reported by the status route. */
@@ -117,8 +198,34 @@ export function apply(ctx: Context, config: Config): void {
     if (sweep.killed.length > 0) log.warn(`closed ${sweep.killed.length} browser(s) left by a previous Host`)
   }).catch((error: unknown) => { log.warn('could not adopt browsers left by a previous Host', error) })
   const entries = new Map<string, Entry>()
+  const runtimes = new Map<string, SharedBrowserRuntime>()
   const viewers = new Map<string, Set<WebSocket>>()
   const viewerProtocols = new WeakMap<WebSocket, number>()
+  const eventSubscribers = new Set<WebSocket>()
+  let slotQueue: Promise<void> = Promise.resolve()
+
+  const withSlotLock = async <T>(run: () => Promise<T>): Promise<T> => {
+    const previous = slotQueue
+    let release!: () => void
+    slotQueue = new Promise<void>((resolve) => { release = resolve })
+    await previous
+    try {
+      return await run()
+    } finally {
+      release()
+    }
+  }
+
+  const broadcastEvent = (frame: BrowserEventFrame): void => {
+    if (eventSubscribers.size === 0) return
+    const text = JSON.stringify(frame)
+    for (const socket of eventSubscribers) if (socket.readyState === 1) socket.send(text)
+  }
+
+  const notifySessionOpen = (agentId: string, reason: 'agent' | 'request'): void => {
+    if (agentId === 'legal-report') return
+    broadcastEvent({ t: 'session-open', agentId, reason })
+  }
 
   const statusFor = (agentId: string): StatusPayload | undefined => {
     const entry = entries.get(agentId)
@@ -136,7 +243,7 @@ export function apply(ctx: Context, config: Config): void {
       request: entry.session.pendingRequest,
       profile: setting.persistentProfile() ? 'persistent' : 'ephemeral',
       watching: viewers.get(agentId)?.size ?? 0,
-      runs: { active: entries.size, max: config.maxSessions },
+      runs: { active: runtimes.size, max: config.maxSessions },
     }
   }
 
@@ -147,88 +254,189 @@ export function apply(ctx: Context, config: Config): void {
     for (const socket of sockets) if (socket.readyState === 1) socket.send(text)
   }
 
-  const sessionFor = (agent: { id: string; workspace?: { cwd?: string } }, agentId: string): BrowserSession => {
-    const existing = entries.get(agentId)
-    if (existing !== undefined) return existing.session
-    if (entries.size >= config.maxSessions) {
-      throw new Error(`dsh-browser already runs ${entries.size} browsers; close one before opening another (limit: ${config.maxSessions})`)
+  const evictSession = async (victimId: string, reason: string): Promise<void> => {
+    const victim = entries.get(victimId)
+    if (victim === undefined) return
+    entries.delete(victimId)
+    const victimSockets = viewers.get(victimId)
+    viewers.delete(victimId)
+    const notice = JSON.stringify({
+      t: 'error',
+      code: 'browser/reassigned',
+      message: 'this browser was reassigned to another session',
+    } satisfies ServerFrame)
+    for (const socket of victimSockets ?? []) {
+      if (socket.readyState === 1) socket.send(notice)
+      socket.close(WS_CLOSE_REASSIGNED, 'browser reassigned')
     }
-    if (executablePath === undefined) {
-      throw new Error('no Chromium executable is available: set dsh-browser executablePath, or set DSH_BROWSER_EXECUTABLE, or run "npx playwright install chromium"')
-    }
-    const profileRoot = profiles.directoryFor(agentId === 'legal-report'
-      ? { id: agentId, workspace: { cwd: 'legal-report' } } : agent)
-    const session: BrowserSession = new BrowserSession({
-      log,
-      executablePath,
-      profileRoot,
-      profileKind: setting.persistentProfile() ? 'persistent' : 'ephemeral',
-      headed: agentId === 'legal-report' ? false : setting.headed(),
-      viewport: { width: config.width, height: config.height },
-      quality: setting.quality(),
-      startTimeoutMs: 20_000,
-      humanIdleMs: setting.humanIdleMs(),
-      idleTimeoutMs: setting.idleTimeoutMs(),
-      initialUrl: normalizeAddress(config.startUrl) ?? 'about:blank',
-      ...(config.chromiumArgs === undefined ? {} : { chromiumArgs: config.chromiumArgs }),
-      sink: {
-        onFrame(_session, view, frame: Frame) {
-          const sockets = viewers.get(agentId)
-          if (sockets === undefined || sockets.size === 0) {
-            // Chromium waits for this acknowledgement before producing more
-            // frames. A frame with no consumer is safe to drop, but never to
-            // leave unacknowledged: that would permanently stall the mirror.
-            view.ackFrame(frame.frameId)
-            return
+    await victim.session.dispose(reason)
+  }
+
+  const sessionFor = async (agent: { id: string; workspace?: { cwd?: string } }, agentId: string): Promise<BrowserSession> => {
+    const immediate = entries.get(agentId)
+    if (immediate !== undefined) return immediate.session
+    return await withSlotLock(async () => {
+      const existing = entries.get(agentId)
+      if (existing !== undefined) return existing.session
+      if (executablePath === undefined) {
+        throw new Error('no Chromium executable is available: set dsh-browser executablePath, or set DSH_BROWSER_EXECUTABLE, or run "npx playwright install chromium"')
+      }
+      const profileRoot = profiles.directoryFor(agentId === 'legal-report'
+        ? { id: agentId, workspace: { cwd: 'legal-report' } } : agent)
+      const headed = agentId === 'legal-report' ? false : setting.headed()
+      const runtimeKey = `${profileRoot}\u0000${headed ? 'h' : 'n'}`
+      const maxTabsPerBrowser = config.maxTabsPerBrowser ?? 8
+
+      let runtime = runtimes.get(runtimeKey)
+      if (runtime !== undefined) {
+        // Reuse the existing Chromium process via an isolated tab group; only
+        // evict an idle session's tabs if this shared process is at tab capacity.
+        while (true) {
+          const sameRuntime = [...entries].filter(([, entry]) => entry.runtimeKey === runtimeKey)
+          if (sameRuntime.length < maxTabsPerBrowser) break
+          const victimId = selectEvictionCandidate(
+            sameRuntime.map(([id, entry]) => ({
+              agentId: id,
+              isBusy: entry.session.isBusy,
+              allowsAgent: entry.session.allowsAgent,
+              watchers: entry.session.watchers,
+              lastActivity: entry.session.lastActivity,
+            })),
+            agentId,
+          )
+          if (victimId === undefined) {
+            throw new Error(`dsh-browser already runs ${sameRuntime.length} active session tabs; close one before opening another (limit: ${maxTabsPerBrowser})`)
           }
-          const current = encodeScreencastFrame(frame.frameId, frame.jpeg, frame.viewId)
-          const legacy = encodeScreencastFrame(frame.frameId, frame.jpeg)
-          let delivered = false
-          for (const socket of sockets) {
-            if (socket.readyState !== 1 || socket.bufferedAmount > 4 * 1024 * 1024) continue
-            const payload = (viewerProtocols.get(socket) ?? 1) >= 2 ? current : legacy
-            socket.send(payload, { binary: true })
-            delivered = true
+          log.info(`reclaiming idle browser tab from session ${victimId} for session ${agentId}`)
+          await evictSession(victimId, 'reclaimed for another session')
+          // Re-check in case evicting the last tab also closed the runtime.
+          runtime = runtimes.get(runtimeKey)
+          if (runtime === undefined) break
+        }
+      }
+
+      if (runtime === undefined) {
+        while (runtimes.size >= config.maxSessions) {
+          const victimRuntimeKey = selectRuntimeEvictionCandidate(
+            [...runtimes.keys()].map((key) => ({
+              runtimeKey: key,
+              sessions: [...entries]
+                .filter(([, entry]) => entry.runtimeKey === key)
+                .map(([id, entry]) => ({
+                  agentId: id,
+                  isBusy: entry.session.isBusy,
+                  allowsAgent: entry.session.allowsAgent,
+                  watchers: entry.session.watchers,
+                  lastActivity: entry.session.lastActivity,
+                })),
+            })),
+            runtimeKey,
+          )
+          if (victimRuntimeKey === undefined) {
+            throw new Error(`dsh-browser already runs ${runtimes.size} browsers; close one before opening another (limit: ${config.maxSessions})`)
           }
-          // A slow or frozen viewer must not stall every future frame or grow
-          // an unbounded Host-side send queue. It receives a later fresh frame.
-          if (!delivered) view.ackFrame(frame.frameId)
-        },
-        onViews(owner) {
-          const snapshot = owner.snapshot()
-          broadcast(agentId, { t: 'views', views: snapshot.views, activeViewId: snapshot.activeViewId })
-          const active = snapshot.views.find(view => view.viewId === snapshot.activeViewId)
-          if (active !== undefined) {
-            broadcast(agentId, { t: 'nav', viewId: active.viewId, url: active.url, title: active.title, loading: active.loading })
+          const victimSessions = [...entries]
+            .filter(([, entry]) => entry.runtimeKey === victimRuntimeKey)
+            .map(([id]) => id)
+          const victimRuntime = runtimes.get(victimRuntimeKey)
+          runtimes.delete(victimRuntimeKey)
+          log.info(`reclaiming idle browser process for session ${agentId}`)
+          for (const victimId of victimSessions) {
+            await evictSession(victimId, 'reclaimed for another session')
           }
+          await victimRuntime?.dispose('reclaimed for another session')
+        }
+        const created = new SharedBrowserRuntime({
+          log,
+          executablePath,
+          profileRoot,
+          profileKind: setting.persistentProfile() ? 'persistent' : 'ephemeral',
+          headed,
+          viewport: { width: config.width, height: config.height },
+          startTimeoutMs: 20_000,
+          ...(config.chromiumArgs === undefined ? {} : { chromiumArgs: config.chromiumArgs }),
+          onClosed: () => {
+            if (runtimes.get(runtimeKey) === created) runtimes.delete(runtimeKey)
+          },
+        })
+        runtimes.set(runtimeKey, created)
+        runtime = created
+      }
+
+      const session: BrowserSession = new BrowserSession({
+        log,
+        executablePath,
+        profileRoot,
+        profileKind: setting.persistentProfile() ? 'persistent' : 'ephemeral',
+        headed,
+        viewport: { width: config.width, height: config.height },
+        quality: setting.quality(),
+        startTimeoutMs: 20_000,
+        humanIdleMs: setting.humanIdleMs(),
+        idleTimeoutMs: setting.idleTimeoutMs(),
+        initialUrl: normalizeAddress(config.startUrl) ?? 'about:blank',
+        ...(config.chromiumArgs === undefined ? {} : { chromiumArgs: config.chromiumArgs }),
+        runtime,
+        sink: {
+          onFrame(_session, view, frame: Frame) {
+            const sockets = viewers.get(agentId)
+            if (sockets === undefined || sockets.size === 0) {
+              // Chromium waits for this acknowledgement before producing more
+              // frames. A frame with no consumer is safe to drop, but never to
+              // leave unacknowledged: that would permanently stall the mirror.
+              view.ackFrame(frame.frameId)
+              return
+            }
+            const current = encodeScreencastFrame(frame.frameId, frame.jpeg, frame.viewId)
+            const legacy = encodeScreencastFrame(frame.frameId, frame.jpeg)
+            let delivered = false
+            for (const socket of sockets) {
+              if (socket.readyState !== 1 || socket.bufferedAmount > 4 * 1024 * 1024) continue
+              const payload = (viewerProtocols.get(socket) ?? 1) >= 2 ? current : legacy
+              socket.send(payload, { binary: true })
+              delivered = true
+            }
+            // A slow or frozen viewer must not stall every future frame or grow
+            // an unbounded Host-side send queue. It receives a later fresh frame.
+            if (!delivered) view.ackFrame(frame.frameId)
+          },
+          onViews(owner) {
+            const snapshot = owner.snapshot()
+            broadcast(agentId, { t: 'views', views: snapshot.views, activeViewId: snapshot.activeViewId })
+            const active = snapshot.views.find(view => view.viewId === snapshot.activeViewId)
+            if (active !== undefined) {
+              broadcast(agentId, { t: 'nav', viewId: active.viewId, url: active.url, title: active.title, loading: active.loading })
+            }
+          },
+          onRequest(_owner, request) {
+            broadcast(agentId, { t: 'request', reason: request.reason, startedAt: request.startedAt })
+            notifySessionOpen(agentId, 'request')
+          },
+          onRequestDone(_owner, outcome) {
+            broadcast(agentId, { t: 'request-done', outcome })
+          },
+          onLease(_owner, transition) {
+            broadcast(agentId, {
+              t: 'state',
+              state: transition.after.state,
+              holder: transition.after.holder,
+              leaseExpiresAt: transition.after.expiresAt,
+            })
+          },
+          onError(_owner, error) {
+            broadcast(agentId, { t: 'error', code: 'browser/error', message: error.message })
+          },
         },
-        onRequest(_owner, request) {
-          broadcast(agentId, { t: 'request', reason: request.reason, startedAt: request.startedAt })
-        },
-        onRequestDone(_owner, outcome) {
-          broadcast(agentId, { t: 'request-done', outcome })
-        },
-        onLease(_owner, transition) {
-          broadcast(agentId, {
-            t: 'state',
-            state: transition.after.state,
-            holder: transition.after.holder,
-            leaseExpiresAt: transition.after.expiresAt,
-          })
-        },
-        onError(_owner, error) {
-          broadcast(agentId, { t: 'error', code: 'browser/error', message: error.message })
-        },
-      },
-    }, () => {
-      if (entries.get(agentId)?.session !== session) return
-      entries.delete(agentId)
-      const sockets = viewers.get(agentId)
-      viewers.delete(agentId)
-      for (const socket of sockets ?? []) socket.close(1012, 'browser closed')
+      }, () => {
+        if (entries.get(agentId)?.session !== session) return
+        entries.delete(agentId)
+        const sockets = viewers.get(agentId)
+        viewers.delete(agentId)
+        for (const socket of sockets ?? []) socket.close(1012, 'browser closed')
+      })
+      entries.set(agentId, { session, runtimeKey, profileRoot })
+      return session
     })
-    entries.set(agentId, { session })
-    return session
   }
 
   /** Look up the calling Agent's session, or fail with an actionable message. */
@@ -251,6 +459,7 @@ export function apply(ctx: Context, config: Config): void {
     getSession: (agent) => sessionFor(agent, agent.id),
     requireSession: (agentId) => requireSession(agentId),
     executableAvailable: () => executablePath !== undefined,
+    onAgentOpen: (agentId) => { notifySessionOpen(agentId, 'agent') },
   }))
 
   // ---- A human takeover denies browser tools monotonically ----
@@ -271,6 +480,7 @@ export function apply(ctx: Context, config: Config): void {
   // user has to close by hand, and holds the profile lock for the next launch.
   ctx.effect(() => async () => {
     await Promise.all([...entries.values()].map(entry => entry.session.dispose('the Host shut down')))
+    await Promise.all([...runtimes.values()].map(runtime => runtime.dispose('the Host shut down')))
   }, 'dsh-browser: shutdown cleanup')
 
   // ---- Agent disposal tears its browser down ----
@@ -303,6 +513,17 @@ export function apply(ctx: Context, config: Config): void {
       },
     }), 'legal-report: extension')
     connectionCtx.effect(() => connection.fetch.register({
+      path: '/api/legal-report/extension-install-guide.pdf', methods: ['GET'], requestBody: 'buffered',
+      fetch() {
+        const filename = encodeURIComponent('DSH浏览器扩展手动安装教程.pdf')
+        return Promise.resolve(new Response(new Uint8Array(extensionInstallGuidePdf()), { headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="DSH-extension-install-guide.pdf"; filename*=UTF-8''${filename}`,
+          'Cache-Control': 'public, max-age=3600',
+        } }))
+      },
+    }), 'legal-report: extension install guide')
+    connectionCtx.effect(() => connection.fetch.register({
       path: '/api/legal-report/render-static-screenshot', methods: ['POST'], requestBody: 'buffered',
       async fetch(request) {
         try {
@@ -320,8 +541,9 @@ export function apply(ctx: Context, config: Config): void {
         collecting = true
         try {
           const input = await request.json() as CollectRequest
-          const session = sessionFor({ id: 'legal-report' }, 'legal-report')
-          return Response.json(await collectPage(session, input, request.signal), { headers: { 'Cache-Control': 'no-store' } })
+          const session = await sessionFor({ id: 'legal-report' }, 'legal-report')
+          const result = await session.withBusy(() => collectPage(session, input, request.signal))
+          return Response.json(result, { headers: { 'Cache-Control': 'no-store' } })
         } catch (error) {
           log.warn('Legal report collection failed', error)
           return Response.json({ ok: false, errorCode: executablePath ? 'COLLECTION_FAILED' : 'NO_CHROMIUM' }, { status: 422 })
@@ -335,7 +557,7 @@ export function apply(ctx: Context, config: Config): void {
       async fetch(request) {
         const agentId = new URL(request.url).searchParams.get('agentId') ?? ''
         const status = statusFor(agentId)
-        if (status === undefined) return Response.json({ protocol: 1, version: VERSION, state: 'idle', views: [], watching: 0, runs: { active: 0, max: config.maxSessions } })
+        if (status === undefined) return Response.json({ protocol: 1, version: VERSION, state: 'idle', views: [], watching: 0, runs: { active: runtimes.size, max: config.maxSessions } })
         return Response.json(status)
       },
     }), 'dsh-browser: status route')
@@ -356,13 +578,25 @@ export function apply(ctx: Context, config: Config): void {
       async fetch(request) {
         const body = await request.json().catch(() => ({})) as { agentId?: string; action?: string }
         if (body.agentId === undefined || body.action !== 'clear') return new Response('bad request', { status: 400 })
-        const entry = entries.get(body.agentId)
-        if (entry !== undefined) {
-          entries.delete(body.agentId)
-          const sockets = viewers.get(body.agentId)
-          viewers.delete(body.agentId)
+        const targetRoot = entries.get(body.agentId)?.profileRoot
+        const toClose = targetRoot === undefined
+          ? (entries.has(body.agentId) ? [body.agentId] : [])
+          : [...entries].filter(([, entry]) => entry.profileRoot === targetRoot).map(([id]) => id)
+        for (const id of toClose) {
+          const entry = entries.get(id)
+          if (entry === undefined) continue
+          entries.delete(id)
+          const sockets = viewers.get(id)
+          viewers.delete(id)
           for (const socket of sockets ?? []) socket.close(1012, 'profile cleared')
           await entry.session.dispose('profile cleared')
+        }
+        if (targetRoot !== undefined) {
+          for (const [key, runtime] of [...runtimes]) {
+            if (runtime.profileRoot !== targetRoot) continue
+            runtimes.delete(key)
+            await runtime.dispose('profile cleared')
+          }
         }
         await profiles.clear(body.agentId)
         return Response.json({ cleared: true })
@@ -374,6 +608,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.inject(['webServer', 'connection', 'agents'], (webCtx) => {
     const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 })
     webCtx.effect(() => () => {
+      eventSubscribers.clear()
       for (const socket of wss.clients) socket.terminate()
       wss.close()
     }, 'dsh-browser: socket cleanup')
@@ -387,11 +622,30 @@ export function apply(ctx: Context, config: Config): void {
         }
         wss.handleUpgrade(req, socket, head, (ws) => {
           const url = new URL(req.url ?? '/', 'http://dsh.invalid')
+          if (url.searchParams.get('mode') === 'events') {
+            handleEventSubscriber(ws)
+            return
+          }
           const agentId = url.searchParams.get('agentId') ?? ''
           void handleViewer(ws, agentId)
         })
       },
     }), 'dsh-browser: screencast upgrade')
+
+    const handleEventSubscriber = (ws: WebSocket): void => {
+      eventSubscribers.add(ws)
+      ws.on('close', () => { eventSubscribers.delete(ws) })
+      ws.on('error', (error) => {
+        eventSubscribers.delete(ws)
+        log.debug('event subscriber socket error', error)
+      })
+      for (const [id, entry] of entries) {
+        if (id === 'legal-report' || entry.session.pendingRequest === undefined) continue
+        if (ws.readyState === 1) {
+          ws.send(JSON.stringify({ t: 'session-open', agentId: id, reason: 'request' } satisfies BrowserEventFrame))
+        }
+      }
+    }
 
     const handleViewer = async (ws: WebSocket, agentId: string): Promise<void> => {
       if (agentId === '') { ws.close(4400, 'agentId is required'); return }
@@ -409,7 +663,7 @@ export function apply(ctx: Context, config: Config): void {
       let session: BrowserSession
       let sockets: Set<WebSocket> | undefined
       try {
-        session = sessionFor(agent, agentId)
+        session = await sessionFor(agent, agentId)
         // Register before starting the screencast. The first frame can arrive
         // synchronously with startScreencast; dropping it would leave Chromium
         // waiting forever for an ACK that the viewer never had a chance to send.

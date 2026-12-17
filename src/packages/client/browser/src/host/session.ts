@@ -12,6 +12,7 @@ import { ControlMachine, type Lease, type Transition } from '../shared/control.t
 import { connectCdp, type CdpConnection, type CdpEvent } from './cdp.ts'
 import { launchBrowser, type Launch } from './launcher.ts'
 import type { Log } from './log.ts'
+import type { RuntimeOwner, SharedBrowserRuntime } from './runtime.ts'
 import { BrowserView, type Frame, type ViewSink } from './view.ts'
 
 /** Everything a viewer needs to render the session. */
@@ -53,18 +54,21 @@ export interface SessionOptions {
   readonly initialUrl: string
   /** Additional Chromium command-line switches from the validated plugin config. */
   readonly chromiumArgs?: readonly string[]
+  /** Optional shared Chromium runtime; when set, this session owns only its own tabs. */
+  readonly runtime?: SharedBrowserRuntime
 }
 
 /**
  * A session is lazily started: constructing it does no I/O, so an Agent that
  * never opens the browser pays nothing.
  */
-export class BrowserSession {
+export class BrowserSession implements RuntimeOwner {
   private readonly options: SessionOptions
   private readonly control: ControlMachine
   private readonly views = new Map<string, BrowserView>()
   private launch: Launch | undefined
   private connection: CdpConnection | undefined
+  private disposeTargetListener: (() => void) | undefined
   private starting: Promise<void> | undefined
   private state: SessionSnapshot['state'] = 'starting'
   private failure: string | undefined
@@ -86,6 +90,7 @@ export class BrowserSession {
     this.onDispose = onDispose
     this.viewport = options.viewport
     this.control = new ControlMachine({ humanIdleMs: options.humanIdleMs })
+    this.options.runtime?.attach(this)
   }
 
   /** Current lease. */
@@ -102,8 +107,30 @@ export class BrowserSession {
   /** How many windows are mirroring this browser right now. */
   get watchers(): number { return this.viewers }
 
+  /** Whether an Agent tool call, startup, or pending human request is in flight. */
+  get isBusy(): boolean { return this.busy > 0 || this.request !== undefined }
+
+  /** Last observed activity timestamp in epoch milliseconds. */
+  get lastActivity(): number { return this.lastActivityAt }
+
   /** The Agent's outstanding request for human help, if any. */
   get pendingRequest(): { reason: string; startedAt: number } | undefined { return this.request }
+
+  /**
+   * Mark work as in flight so idle reclamation and cross-session eviction wait for it to settle.
+   * @param run - Async operation using this browser session.
+   * @returns The operation's result.
+   */
+  async withBusy<T>(run: () => Promise<T>): Promise<T> {
+    this.busy++
+    this.touch()
+    try {
+      return await run()
+    } finally {
+      this.busy--
+      this.touch()
+    }
+  }
 
   /**
    * Hand the browser to the human and wait for them to hand it back.
@@ -307,7 +334,14 @@ export class BrowserSession {
     if (connection === undefined) throw new Error('the browser connection is not open')
     const previous = this.activeView
     const previousId = this.activeViewId
-    const { targetId } = await connection.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' })
+    const createParams: Record<string, unknown> = { url: 'about:blank' }
+    // In shared headless Chromium, giving each tab its own headless window keeps
+    // every session's active tab frontmost so concurrent clicks, input, and
+    // screencasts never starve behind another session's tab.
+    if (this.options.runtime !== undefined && !this.options.headed) {
+      createParams.newWindow = true
+    }
+    const { targetId } = await connection.send<{ targetId: string }>('Target.createTarget', createParams)
     const { sessionId } = await connection.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })
     const view = new BrowserView({
       connection,
@@ -380,6 +414,11 @@ export class BrowserSession {
     this.lastActivityAt = Date.now()
   }
 
+  /** Invoked by {@link SharedBrowserRuntime} when the shared Chromium connection closes. */
+  onRuntimeConnectionLost(error: Error): void {
+    this.handleConnectionLost(error)
+  }
+
   /**
    * React to the browser connection ending.
    *
@@ -393,6 +432,8 @@ export class BrowserSession {
     this.options.log.warn('the browser connection closed', error)
     this.state = 'failed'
     this.failure = 'the browser connection closed; the next call starts a new browser'
+    this.disposeTargetListener?.()
+    this.disposeTargetListener = undefined
     this.connection = undefined
     this.views.clear()
     this.activeViewId = undefined
@@ -439,14 +480,21 @@ export class BrowserSession {
       this.views.delete(view.sessionId)
       await view.close().catch((error: unknown) => { this.options.log.debug('view close failed', error) })
     }
-    this.connection?.close()
-    this.connection = undefined
-    const launch = this.launch
-    this.launch = undefined
-    if (launch !== undefined) {
-      await launch.close().catch((error: unknown) => { this.options.log.warn('browser close failed', error) })
-      if (this.options.profileKind === 'ephemeral') {
-        rmSync(launch.profileDir, { recursive: true, force: true })
+    this.disposeTargetListener?.()
+    this.disposeTargetListener = undefined
+    if (this.options.runtime !== undefined) {
+      this.connection = undefined
+      await this.options.runtime.detach(this, reason)
+    } else {
+      this.connection?.close()
+      this.connection = undefined
+      const launch = this.launch
+      this.launch = undefined
+      if (launch !== undefined) {
+        await launch.close().catch((error: unknown) => { this.options.log.warn('browser close failed', error) })
+        if (this.options.profileKind === 'ephemeral') {
+          rmSync(launch.profileDir, { recursive: true, force: true })
+        }
       }
     }
     this.onDispose?.()
@@ -454,24 +502,31 @@ export class BrowserSession {
 
   private async start(): Promise<void> {
     try {
-      mkdirSync(this.options.profileRoot, { recursive: true, mode: 0o700 })
-      const launch = await launchBrowser({
-        executablePath: this.options.executablePath,
-        profileDir: join(this.options.profileRoot, 'chromium'),
-        headed: this.options.headed,
-        viewport: this.options.viewport,
-        startTimeoutMs: this.options.startTimeoutMs,
-        ...(this.options.chromiumArgs === undefined ? {} : { args: this.options.chromiumArgs }),
-      })
-      this.launch = launch
-      this.options.log.info(`browser started: ${launch.version} on port ${launch.port}`)
-      const { connection } = await connectCdp(launch.webSocketDebuggerUrl)
+      let connection: CdpConnection
+      if (this.options.runtime !== undefined) {
+        connection = await this.options.runtime.acquire(this)
+      } else {
+        mkdirSync(this.options.profileRoot, { recursive: true, mode: 0o700 })
+        const launch = await launchBrowser({
+          executablePath: this.options.executablePath,
+          profileDir: join(this.options.profileRoot, 'chromium'),
+          headed: this.options.headed,
+          viewport: this.options.viewport,
+          startTimeoutMs: this.options.startTimeoutMs,
+          ...(this.options.chromiumArgs === undefined ? {} : { args: this.options.chromiumArgs }),
+        })
+        this.launch = launch
+        this.options.log.info(`browser started: ${launch.version} on port ${launch.port}`)
+        const connected = await connectCdp(launch.webSocketDebuggerUrl)
+        connection = connected.connection
+        // The browser can die while this session believes it is healthy. Reset the
+        // state so the next caller launches a fresh browser instead of sending
+        // commands into a closed socket.
+        connection.onClose((error) => { this.handleConnectionLost(error) })
+      }
       this.connection = connection
-      // The browser can die while this session believes it is healthy. Reset the
-      // state so the next caller launches a fresh browser instead of sending
-      // commands into a closed socket.
-      connection.onClose((error) => { this.handleConnectionLost(error) })
-      connection.onEvent((event: CdpEvent) => {
+      this.disposeTargetListener?.()
+      this.disposeTargetListener = connection.onEvent((event: CdpEvent) => {
         if (event.method === 'Target.targetDestroyed') {
           const targetId = event.params?.targetId
           const view = [...this.views.values()].find((candidate) => candidate.targetId === targetId)
@@ -480,7 +535,7 @@ export class BrowserSession {
       })
       this.state = 'ready'
       this.startIdleWatch()
-      // One tab per browser, created here so a recovered session is usable at
+      // One tab per browser session, created here so a recovered session is usable at
       // once. `attachViewer` reuses it, so this does not open a second one.
       await this.createView(this.options.initialUrl)
     } catch (error) {

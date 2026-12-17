@@ -92,7 +92,10 @@ it('pauses for manual recovery on a local login challenge without silently using
   })
   await vi.advanceTimersByTimeAsync(300)
   const [page] = await run
-  expect(ukey).toHaveBeenCalledWith(expect.objectContaining({ reason: 'UKEY_AUTH_REQUIRED' }))
+  expect(ukey).toHaveBeenCalledWith(expect.objectContaining({
+    reason: 'UKEY_AUTH_REQUIRED',
+    installGuidePdfUrl: new URL('api/legal-report/extension-install-guide.pdf', document.baseURI).href,
+  }))
   expect(page).toMatchObject({ collection_mode: 'MANUAL', screenshot_source: 'STATIC_HTML' })
   expect(page?.metrics[0]?.extracted_value).toBe('128')
 })
@@ -179,6 +182,9 @@ it('loads the 4-site ordered test preset with distinct origins and pre-bound sta
 
   render(<LegalReportPage />)
   fireEvent.click(screen.getByRole('button', { name: '日报配置' }))
+  const guideLink = screen.getByRole('link', { name: '下载安装教程 (.pdf)' })
+  expect(guideLink.getAttribute('href')).toBe(new URL('api/legal-report/extension-install-guide.pdf', document.baseURI).href)
+  expect(guideLink.getAttribute('download')).toBe('DSH浏览器扩展手动安装教程.pdf')
   fireEvent.click(screen.getByRole('button', { name: '一键载入 4 站模拟配置' }))
   expect(screen.getByText('站点1 · 警情与受立案总览系统')).toBeTruthy()
   expect(screen.getByText('站点3 · 涉案财物老系统（IE/U盾 · JSON接口）')).toBeTruthy()
