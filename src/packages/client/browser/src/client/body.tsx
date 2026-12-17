@@ -14,6 +14,7 @@ import { FRAME_HEADER_BYTES, FRAME_MAGIC, WS_PATH, normalizeAddress } from '../s
 import type { ClientFrame, ControlState, ServerFrame, ViewSummary } from '../shared/protocol.ts'
 import { bitmapSizeFor, modifiersOf, toPageDelta, toPagePoint, viewportFor } from '../shared/geometry.ts'
 import type {} from './locales.ts'
+import { binaryPayload } from './binary.ts'
 
 /** Owner props supplied by the Keyed Slot framework. */
 export type BrowserBodyProps = PropsRuntime<'sidebar.right.pane.tab'>
@@ -119,7 +120,9 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
           // as a broken connection, so the counter only appears when it counts.
           setStatus((previous) => (previous.fps === fps ? previous : { ...previous, fps }))
         }
-      }).catch(() => {})
+      }).catch(() => {
+        if (!disposed) setFailure(t('state.frameFailed'))
+      })
     }
 
     const connect = (): void => {
@@ -144,7 +147,7 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
           applyServerFrame(frame)
           return
         }
-        const buffer = data instanceof ArrayBuffer ? data : data instanceof Blob ? await data.arrayBuffer() : undefined
+        const buffer = data instanceof ArrayBuffer || data instanceof Blob ? await binaryPayload(data) : undefined
         if (buffer === undefined || buffer.byteLength < FRAME_HEADER_BYTES || disposed) return
         const view = new DataView(buffer)
         if (view.getUint8(0) !== FRAME_MAGIC) return
@@ -152,7 +155,14 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
         draw(new Blob([new Uint8Array(buffer, FRAME_HEADER_BYTES)], { type: 'image/jpeg' }))
         socket.send(JSON.stringify({ t: 'ack', frameId } satisfies ClientFrame))
       }
-      socket.addEventListener('message', (event) => { void receive(event.data).catch(() => {}) })
+      socket.addEventListener('message', (event) => {
+        void receive(event.data).catch(() => {
+          if (disposed) return
+          setFailure(t('state.frameFailed'))
+          // Reconnecting resets the Host's stream and its pending ACK state.
+          socket.close()
+        })
+      })
       socket.addEventListener('close', () => {
         if (disposed) return
         setConnection('lost')
@@ -277,7 +287,7 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
       socketRef.current?.close()
       socketRef.current = null
     }
-  }, [sessionId, openSocket])
+  }, [sessionId, openSocket, t])
 
   const send = useCallback((frame: ClientFrame): void => {
     const socket = socketRef.current

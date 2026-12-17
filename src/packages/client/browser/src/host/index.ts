@@ -164,9 +164,15 @@ export function apply(ctx: Context, config: Config): void {
       initialUrl: normalizeAddress(config.startUrl) ?? 'about:blank',
       ...(config.chromiumArgs === undefined ? {} : { chromiumArgs: config.chromiumArgs }),
       sink: {
-        onFrame(_session, _view, frame: Frame) {
+        onFrame(_session, view, frame: Frame) {
           const sockets = viewers.get(agentId)
-          if (sockets === undefined || sockets.size === 0) return
+          if (sockets === undefined || sockets.size === 0) {
+            // Chromium waits for this acknowledgement before producing more
+            // frames. A frame with no consumer is safe to drop, but never to
+            // leave unacknowledged: that would permanently stall the mirror.
+            view.ackFrame(frame.frameId)
+            return
+          }
           const header = Buffer.alloc(FRAME_HEADER_BYTES)
           header.writeUInt8(FRAME_MAGIC, 0)
           header.writeUInt32BE(frame.frameId >>> 0, 1)
@@ -338,21 +344,31 @@ export function apply(ctx: Context, config: Config): void {
       ws.on('message', onEarly)
 
       let session: BrowserSession
+      let sockets: Set<WebSocket> | undefined
       try {
         session = sessionFor(agent, agentId)
+        // Register before starting the screencast. The first frame can arrive
+        // synchronously with startScreencast; dropping it would leave Chromium
+        // waiting forever for an ACK that the viewer never had a chance to send.
+        sockets = viewers.get(agentId) ?? new Set<WebSocket>()
+        viewers.set(agentId, sockets)
+        sockets.add(ws)
         await session.attachViewer()
+        if (ws.readyState !== 1) {
+          sockets.delete(ws)
+          if (sockets.size === 0) viewers.delete(agentId)
+          session.detachViewer()
+          return
+        }
       } catch (error) {
-        // A browser that failed to start must not stay cached, or every later
-        // attach answers from a disposed session instead of retrying. Dropping it
-        // here is safe: this path owns no other reference to it yet.
-        if (entries.get(agentId)?.session === session!) entries.delete(agentId)
-        ws.send(JSON.stringify({ t: 'error', code: 'browser/start', message: describe(error) } satisfies ServerFrame))
+        if (sockets !== undefined) {
+          sockets.delete(ws)
+          if (sockets.size === 0) viewers.delete(agentId)
+        }
+        if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'error', code: 'browser/start', message: describe(error) } satisfies ServerFrame))
         ws.close()
         return
       }
-      const sockets = viewers.get(agentId) ?? new Set<WebSocket>()
-      viewers.set(agentId, sockets)
-      sockets.add(ws)
       const snapshot = session.snapshot()
       ws.send(JSON.stringify({
         t: 'ready',

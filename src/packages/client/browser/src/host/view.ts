@@ -111,7 +111,15 @@ export class BrowserView {
    * @returns nothing; frames arrive through the sink.
    */
   async startStreaming(): Promise<void> {
-    if (this.closed || this.active) return
+    if (this.closed) return
+    if (this.active) {
+      // A previous viewer may have disappeared between receiving a frame and
+      // acknowledging it. Drop that stale frame so Chromium resumes the pump.
+      if (this.pendingFrameId !== undefined) this.ackFrame(this.pendingFrameId)
+      return
+    }
+    this.pendingFrameId = undefined
+    this.screencastSessionId = undefined
     // Chromium answers "Not attached to an active page" while a fresh target is
     // still committing its first navigation, so retry briefly instead of failing
     // the whole viewer attach.
@@ -142,8 +150,14 @@ export class BrowserView {
 
   /** Stop the screencast; the page keeps running. */
   async stopStreaming(): Promise<void> {
-    if (!this.active) return
+    if (!this.active) {
+      this.pendingFrameId = undefined
+      this.screencastSessionId = undefined
+      return
+    }
     this.active = false
+    this.pendingFrameId = undefined
+    this.screencastSessionId = undefined
     await this.send('Page.stopScreencast').catch((error: unknown) => {
       this.log.debug('stopScreencast failed', error)
     })
