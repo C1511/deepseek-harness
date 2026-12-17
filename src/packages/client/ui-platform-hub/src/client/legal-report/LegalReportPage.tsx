@@ -13,8 +13,8 @@ import type {
   SystemSkillConfig,
 } from './types/report.ts'
 import {
-  buildContentBlocksForDate,
   createInitialReports,
+  createTestEnvSitePreset,
   INITIAL_SCHEDULE_CONFIG,
   INITIAL_SYSTEM_SKILLS,
   REPORT_TEMPLATES,
@@ -23,6 +23,7 @@ import { ReportListView } from './components/ReportListView.tsx'
 import { ReportConfigView } from './components/ReportConfigView.tsx'
 import { ReportDetailView } from './components/ReportDetailView.tsx'
 import { exportCleanReportDocx } from './utils/exportDocx.ts'
+import { evidenceText } from './utils/collectSkill.ts'
 import { agUiOrchestrator } from './utils/agUiEngine.ts'
 import type { AgUiEvent } from './utils/agUiEngine.ts'
 import './styles/base.css'
@@ -39,11 +40,12 @@ function withoutRun(
   return Object.fromEntries(Object.entries(runs).filter(([id]) => id !== reportId))
 }
 
+const prefix = typeof document === 'undefined' ? '' : new URL(document.baseURI).pathname.match(/^\/u\/[^/]+\//)?.[0] ?? ''
 const STORAGE_KEYS = {
-  reports: 'szys_platform_v1_reports',
-  skills: 'szys_platform_v1_skills',
-  schedule: 'szys_platform_v1_schedule',
-  templates: 'szys_platform_v1_templates',
+  reports: prefix + 'szys_platform_v1_reports',
+  skills: prefix + 'szys_platform_v1_skills',
+  schedule: prefix + 'szys_platform_v1_schedule',
+  templates: prefix + 'szys_platform_v1_templates',
 }
 
 function loadFromStorage<T>(key: string, fallback: () => T): T {
@@ -68,20 +70,29 @@ function loadMigratedSkills(): SystemSkillConfig[] {
   const defaultById = new Map(
     INITIAL_SYSTEM_SKILLS.map(s => [s.skill_id, s]),
   )
-  const validTypes = new Set(['NORMAL', 'API_KEY', 'CAPTCHA_LOGIN'])
-  return stored.map((sk) => {
+  const validTypes = new Set(['NORMAL', 'API_KEY', 'CAPTCHA_LOGIN', 'IE_UKEY'])
+  const legacy = defaultById.get('skill_sys_10')
+  if (legacy && !stored.some(s => s.skill_id === legacy.skill_id) &&
+    INITIAL_SYSTEM_SKILLS.every(s => s === legacy || stored.some(old => old.skill_id === s.skill_id))) {
+    stored.push(legacy)
+  }
+  const merged = stored.map((sk, idx) => {
     const def = defaultById.get(sk.skill_id)
-    if (!def) return sk
+    if (!def) return { ...sk, execution_order: sk.execution_order ?? idx + 1 }
     const resolvedType = validTypes.has(sk.system_type)
       ? sk.system_type
       : def.system_type
     return {
       ...def,
       ...sk,
+      execution_order: sk.execution_order ?? def.execution_order ?? idx + 1,
       system_type: resolvedType,
       api_key: sk.api_key !== undefined ? sk.api_key : def.api_key,
     }
   })
+  return merged
+    .sort((a, b) => (a.execution_order ?? 999) - (b.execution_order ?? 999))
+    .map((sk, idx) => ({ ...sk, execution_order: idx + 1 }))
 }
 
 function loadMigratedTemplates(): ReportTemplate[] {
@@ -114,7 +125,10 @@ function nowTimestamp(): string {
   )}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
-export function LegalReportPage() {
+/** Legal reports and evidence workbench.
+ * @returns The active report view.
+ */
+export function LegalReportPage(): React.ReactElement {
   const [view, setView] = useState<AppView>({ type: 'report-list' })
   const [reports, setReports] = useState<DailyReportTask[]>(() =>
     loadFromStorage(STORAGE_KEYS.reports, createInitialReports),
@@ -142,6 +156,8 @@ export function LegalReportPage() {
   const traceSeqRef = useRef(0)
   const reportsRef = useRef(reports)
   reportsRef.current = reports
+  const skillsRef = useRef(skills)
+  skillsRef.current = skills
 
   // Persist to localStorage
   useEffect(() => {
@@ -149,7 +165,7 @@ export function LegalReportPage() {
       localStorage.setItem(STORAGE_KEYS.reports, JSON.stringify(reports))
     } catch (error) {
       void error
-      // ignore storage quota errors
+      setToastMsg(legalReportT('bridge.storage'))
     }
   }, [reports])
 
@@ -158,7 +174,7 @@ export function LegalReportPage() {
       localStorage.setItem(STORAGE_KEYS.skills, JSON.stringify(skills))
     } catch (error) {
       void error
-      // ignore
+      setToastMsg(legalReportT('bridge.storage'))
     }
   }, [skills])
 
@@ -167,7 +183,7 @@ export function LegalReportPage() {
       localStorage.setItem(STORAGE_KEYS.schedule, JSON.stringify(schedule))
     } catch (error) {
       void error
-      // ignore
+      setToastMsg(legalReportT('bridge.storage'))
     }
   }, [schedule])
 
@@ -176,7 +192,7 @@ export function LegalReportPage() {
       localStorage.setItem(STORAGE_KEYS.templates, JSON.stringify(templates))
     } catch (error) {
       void error
-      // ignore
+      setToastMsg(legalReportT('bridge.storage'))
     }
   }, [templates])
 
@@ -255,7 +271,10 @@ export function LegalReportPage() {
                   mergedEvidences.push(ev)
                 }
               }
-              mergedEvidences.sort((a, b) => a.skill_id.localeCompare(b.skill_id))
+              const orderMap = new Map(skillsRef.current.map((s, idx) => [s.skill_id, idx]))
+              mergedEvidences.sort((a, b) =>
+                (orderMap.get(a.skill_id) ?? 999) - (orderMap.get(b.skill_id) ?? 999)
+                || a.skill_id.localeCompare(b.skill_id))
 
               const totalMetrics = event.evidences.reduce(
                 (acc, e) => acc + e.metrics.length,
@@ -265,6 +284,9 @@ export function LegalReportPage() {
               return {
                 ...r,
                 evidences: mergedEvidences,
+                content_blocks: r.content_blocks.map(block => block.failed_skill_id === event.skillId && event.evidences.length
+                  ? { ...block, text: event.evidences.map(evidenceText).join('') }
+                  : block),
                 skill_executions: r.skill_executions.map(ex =>
                   ex.skill_id === event.skillId
                     ? {
@@ -272,8 +294,7 @@ export function LegalReportPage() {
                       status: event.status,
                       duration_ms: event.durationMs,
                       executed_at: event.timestamp,
-                      extracted_count:
-                          event.status === 'SUCCESS' ? totalMetrics || 2 : 0,
+                      extracted_count: totalMetrics,
                       error_msg: event.errorMsg,
                       raw_summary: event.evidences[0]?.raw_api_data,
                     }
@@ -309,26 +330,14 @@ export function LegalReportPage() {
               let nextBlocks = r.content_blocks
               if (patch.recoveredSkillIds && patch.recoveredSkillIds.length > 0) {
                 const recoveredSet = new Set(patch.recoveredSkillIds)
-                if (r.content_blocks.length === 0) {
-                  nextBlocks = buildContentBlocksForDate(r.stat_date, {
-                    omitSys3: false,
-                  })
-                } else {
-                  nextBlocks = r.content_blocks.map((blk) => {
-                    if (
-                      blk.failed_skill_id &&
-                      recoveredSet.has(blk.failed_skill_id) &&
-                      blk.recovered_text
-                    ) {
-                      return {
-                        ...blk,
-                        text: blk.recovered_text,
-                        failed_skill_id: undefined,
-                      }
-                    }
-                    return blk
-                  })
-                }
+                nextBlocks = r.content_blocks.map((blk) => {
+                  if (!blk.failed_skill_id || !recoveredSet.has(blk.failed_skill_id)) return blk
+                  return { ...blk, failed_skill_id: undefined,
+                    text: r.evidences.filter(ev => ev.skill_id === blk.failed_skill_id).map(evidenceText).join('') }
+                })
+                if (!nextBlocks.length) nextBlocks = r.evidences.map(ev => ({
+                  id: ev.evidence_id, type: 'paragraph', text: evidenceText(ev),
+                }))
               }
 
               return {
@@ -533,6 +542,13 @@ export function LegalReportPage() {
                 },
               }
             })
+          } else if (event.name === 'UKEY_BRIDGE_REQUIRED' || event.name === 'UKEY_BRIDGE_RESOLVED') {
+            setActiveRuns((prev) => {
+              const cur = prev[event.reportId]
+              if (!cur || cur.runId !== event.runId) return prev
+              const prompt = event.name === 'UKEY_BRIDGE_REQUIRED' ? event.value : undefined
+              return { ...prev, [event.reportId]: { ...cur, phase: prompt ? 'ukey_auth' : 'step2', ukeyBridgePrompt: prompt } }
+            })
           } else if (event.name === 'HITL_INTERRUPT') {
             setActiveRuns((prev) => {
               const cur = prev[event.reportId]
@@ -688,11 +704,7 @@ export function LegalReportPage() {
           ? exec.skill_id === specificSkillId
           : exec.status === 'FAILED',
       )
-      .map(exec => ({
-        skill_id: exec.skill_id,
-        system_name: exec.system_name,
-        intercept_api: exec.intercept_api,
-      }))
+      .flatMap(exec => skills.filter(skill => skill.skill_id === exec.skill_id))
 
     if (targetSkills.length === 0) return
 
@@ -702,6 +714,7 @@ export function LegalReportPage() {
         : `正在局部重试 ${targetSkills.length} 个异常系统`,
     )
 
+    handleOpenDetail(reportId)
     void agUiOrchestrator.startPartialRetryRun({
       reportId,
       statDate: targetReport.stat_date,
@@ -814,6 +827,31 @@ export function LegalReportPage() {
     )
   }
 
+  const handleMoveSkill = (skillId: string, direction: 'up' | 'down') => {
+    setSkills((prev) => {
+      const idx = prev.findIndex(s => s.skill_id === skillId)
+      const target = direction === 'up' ? idx - 1 : idx + 1
+      if (idx < 0 || target < 0 || target >= prev.length) return prev
+      const next = [...prev]
+      const current = next[idx]
+      const swapped = next[target]
+      if (!current || !swapped) return prev
+      next[idx] = swapped
+      next[target] = current
+      return next.map((item, orderIdx) => ({ ...item, execution_order: orderIdx + 1 }))
+    })
+  }
+
+  const handleApplyTestPreset = (host: string) => {
+    setSkills(createTestEnvSitePreset(host))
+    showToast(legalReportT('bridge.presetApplied'))
+  }
+
+  const handleRestoreDefaultSkills = () => {
+    setSkills(INITIAL_SYSTEM_SKILLS)
+    showToast(legalReportT('bridge.presetRestored'))
+  }
+
   const handleToggleArchiveReport = (reportId: string) => {
     const ts = nowTimestamp()
     const report = reportsRef.current.find(item => item.report_id === reportId)
@@ -878,7 +916,7 @@ export function LegalReportPage() {
     const activeRun = activeRuns[activeReport.report_id]
 
     return (
-      <div className="sz-legal-report">
+      <div className="sz-legal-report" data-dsh-legal-bridge="">
         <ReportDetailView
           report={activeReport}
           activeRun={activeRun}
@@ -892,6 +930,7 @@ export function LegalReportPage() {
           onResolveBrowserTakeover={(decision) =>{
             handleResolveBrowserTakeover(activeReport.report_id, decision) }
           }
+          onResolveUKeyBridge={(decision) => { agUiOrchestrator.resolveUKeyBridge(activeReport.report_id, decision) }}
           onResolveHitl={(decision) =>{
             handleResolveHitl(activeReport.report_id, decision) }
           }
@@ -910,7 +949,7 @@ export function LegalReportPage() {
   }
 
   return (
-    <div className="sz-legal-report">
+    <div className="sz-legal-report" data-dsh-legal-bridge="">
       {view.type === 'report-list' && (
         <ReportListView
           reports={reports}
@@ -938,6 +977,9 @@ export function LegalReportPage() {
           onToggleSkill={handleToggleSkill}
           onToggleAllSkills={handleToggleAllSkills}
           onUpdateSkill={handleUpdateSkill}
+          onMoveSkill={handleMoveSkill}
+          onApplyTestPreset={handleApplyTestPreset}
+          onRestoreDefaultSkills={handleRestoreDefaultSkills}
           onNotify={showToast}
         />
       )}

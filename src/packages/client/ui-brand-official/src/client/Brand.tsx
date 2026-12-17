@@ -43,7 +43,8 @@ export function GovBrandMark({ size, className }: SidebarBrandMarkOwnerProps & {
  * @returns the platform name.
  */
 export function GovBrandName() {
-  return <span aria-hidden="true">{process.env.DSH_CLIENT_TITLE ?? '警务智能体平台'}</span>
+  const govBrandName = process.env.DSH_CLIENT_TITLE ?? '警务智能体平台'
+  return <span aria-hidden="true">{govBrandName}</span>
 }
 
 /**

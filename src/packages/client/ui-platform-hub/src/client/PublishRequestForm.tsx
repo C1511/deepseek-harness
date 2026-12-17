@@ -81,7 +81,7 @@ export function PublishRequestForm({ kind, submit, t }: PublishRequestFormProps)
           <label className={css.rowMeta}>{t('publishRequest.transport')}
             <select className={css.select} value={transport} onChange={(event) => { setTransport(event.target.value) }}>
               <option value="streamable-http">streamable-http</option>
-              <option value="stdio">stdio</option>
+              <option value="stdio">{t('publishRequest.stdio')}</option>
             </select>
           </label>
           {transport === 'streamable-http'

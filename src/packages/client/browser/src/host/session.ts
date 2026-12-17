@@ -147,7 +147,11 @@ export class BrowserSession {
     }
   }
 
-  /** Resolve a pending human request, from the UI's "I'm done" action. */
+  /**
+   * Resolve a pending human request, from the UI's "I'm done" action.
+   * @param outcome - Whether the user released control or cancelled.
+   * @returns Whether a pending request was resolved.
+   */
   finishHumanRequest(outcome: 'released' | 'cancelled'): boolean {
     const resolve = this.requestResolve
     if (resolve === undefined) return false
@@ -155,7 +159,10 @@ export class BrowserSession {
     return true
   }
 
-  /** Snapshot for status responses. */
+  /**
+   * Snapshot for status responses.
+   * @returns Current browser, tab and control state.
+   */
   snapshot(): SessionSnapshot {
     return {
       state: this.state,
@@ -194,7 +201,10 @@ export class BrowserSession {
     return await withSignal(this.starting, signal)
   }
 
-  /** Register a viewer; the first one starts the screencast. */
+  /**
+   * Register a viewer; the first one starts the screencast.
+   * @param signal - Cancels the wait for browser startup.
+   */
   async attachViewer(signal?: AbortSignal): Promise<void> {
     await this.ensureStarted(signal)
     this.viewers++
@@ -211,7 +221,11 @@ export class BrowserSession {
     void this.control.release(Date.now())
   }
 
-  /** Claim the browser for the Agent, creating it when needed. */
+  /**
+   * Claim the browser for the Agent, creating it when needed.
+   * @param signal - Cancels the wait for browser startup.
+   * @returns The new agent lease.
+   */
   async claimAgent(signal?: AbortSignal): Promise<Lease> {
     await this.ensureStarted(signal)
     this.touch()
@@ -223,7 +237,11 @@ export class BrowserSession {
     return transition.after
   }
 
-  /** Claim the browser for the human. */
+  /**
+   * Claim the browser for the human.
+   * @param signal - Cancels the wait for browser startup.
+   * @returns The new human lease.
+   */
   async claimHuman(signal?: AbortSignal): Promise<Lease> {
     await this.ensureStarted(signal)
     this.touch()
@@ -232,7 +250,10 @@ export class BrowserSession {
     return transition.after
   }
 
-  /** Give the browser back to the Agent. */
+  /**
+   * Give the browser back to the Agent.
+   * @returns The resulting control lease.
+   */
   releaseToAgent(): Lease {
     const transition = this.control.release(Date.now())
     if (transition.changed) this.options.sink.onLease(this, transition)
@@ -258,6 +279,7 @@ export class BrowserSession {
   /**
    * Resize every view to a new pane size.
    * @param viewport - page pixels.
+   * @param devicePixelRatio - Device pixels per CSS pixel.
    */
   async resize(viewport: { width: number; height: number }, devicePixelRatio = 1): Promise<void> {
     this.viewport = viewport
@@ -265,7 +287,12 @@ export class BrowserSession {
     this.options.sink.onViews(this)
   }
 
-  /** Create another tab and make it active. */
+  /**
+   * Create another tab and make it active.
+   * @param url - Initial tab address.
+   * @param signal - Cancels the wait for browser startup.
+   * @returns The newly active tab.
+   */
   async createView(url: string, signal?: AbortSignal): Promise<BrowserView> {
     await this.ensureStarted(signal)
     const connection = this.connection
@@ -373,7 +400,10 @@ export class BrowserSession {
     this.idleTimer.unref?.()
   }
 
-  /** Close the browser and every view. Idempotent. */
+  /**
+   * Close the browser and every view. Idempotent.
+   * @param reason - Reason for ending the browser session.
+   */
   async dispose(reason: string): Promise<void> {
     if (this.disposed) return
     this.disposed = true

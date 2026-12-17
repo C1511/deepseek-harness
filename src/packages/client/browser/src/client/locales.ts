@@ -54,6 +54,7 @@ export const zh = {
   'row.idleTimeoutHelp': '无人观看多少分钟后关闭浏览器；零表示直到会话结束才关闭。',
 } as const
 
+/** Translation keys shared by the browser controls. */
 export type BrowserCopyKey = keyof typeof zh
 
 /** English dictionary, checked against the Chinese key set. */

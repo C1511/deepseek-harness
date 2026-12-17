@@ -34,7 +34,9 @@ export interface ViewSink {
 /** Construction settings for one view. */
 export interface ViewOptions {
   readonly connection: CdpConnection
+  /** Browser target backing this tab. */
   readonly targetId: string
+  /** CDP session for commands scoped to this tab. */
   readonly sessionId: string
   readonly sink: ViewSink
   readonly log: Log
@@ -46,7 +48,9 @@ export interface ViewOptions {
 
 /** One browser tab the human can look at. */
 export class BrowserView {
+  /** Browser target backing this tab. */
   readonly targetId: string
+  /** CDP session for commands scoped to this tab. */
   readonly sessionId: string
   private readonly options: ViewOptions
   private readonly log: Log
@@ -78,6 +82,9 @@ export class BrowserView {
     this.viewport = options.viewport
   }
 
+  /** CDP transport for target-scoped collection and network listeners. */
+  get connection(): CdpConnection { return this.options.connection }
+
   /** Current address, as last reported by the page. */
   get currentUrl(): string { return this.url }
   /** Current document title. */
@@ -89,7 +96,9 @@ export class BrowserView {
   /** Viewport the target is emulated at. */
   get currentViewport(): { width: number; height: number } { return this.viewport }
 
-  /** Enable the domains and wire events. Safe to call once. */
+  /** Enable the domains and wire events. Safe to call once.
+   * @param initialUrl - Initial tab address.
+   */
   async start(initialUrl: string): Promise<void> {
     this.disposeEvents = this.options.connection.onEvent((event) => { this.handleEvent(event) })
     await this.send('Page.enable')
@@ -166,12 +175,16 @@ export class BrowserView {
     return true
   }
 
-  /** Frame statistics since streaming started, for diagnostics. */
+  /** Frame statistics since streaming started, for diagnostics.
+   * @returns Received frames, bytes and acknowledgement count.
+   */
   stats(): { frames: number; bytes: number; acked: number } {
     return { frames: this.frames, bytes: this.bytes, acked: this.acked }
   }
 
-  /** Navigate to an absolute URL. */
+  /** Navigate to an absolute URL.
+   * @param url - Destination address.
+   */
   async navigate(url: string): Promise<void> {
     this.loading = true
     await this.send('Page.navigate', { url })
@@ -218,7 +231,9 @@ export class BrowserView {
     await this.viewportQueue
   }
 
-  /** Dispatch one pointer event. */
+  /** Dispatch one pointer event.
+   * @param event - Button and viewport coordinates.
+   */
   async mouse(event: {
     type: 'down' | 'up' | 'move'
     x: number
@@ -241,7 +256,9 @@ export class BrowserView {
     })
   }
 
-  /** Dispatch one wheel event. */
+  /** Dispatch one wheel event.
+   * @param event - Scroll deltas and viewport coordinates.
+   */
   async wheel(event: { x: number; y: number; dx: number; dy: number }): Promise<void> {
     await this.send('Input.dispatchMouseEvent', {
       type: 'mouseWheel',
@@ -253,7 +270,9 @@ export class BrowserView {
     })
   }
 
-  /** Dispatch one key event. */
+  /** Dispatch one key event.
+   * @param event - Keyboard state and optional input text.
+   */
   async key(event: {
     type: 'down' | 'up'
     key: string
@@ -275,7 +294,9 @@ export class BrowserView {
     })
   }
 
-  /** Insert text without key events, which is how IME and paste must work. */
+  /** Insert text without key events, which is how IME and paste must work.
+   * @param text - Input to insert at the caret.
+   */
   async insertText(text: string): Promise<void> {
     await this.send('Input.insertText', { text })
   }

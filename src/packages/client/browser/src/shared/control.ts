@@ -50,13 +50,21 @@ export class ControlMachine {
     return this.lease
   }
 
-  /** Whether browser tools may run now. */
+  /**
+   * Whether browser tools may run now.
+   * @param now - Current epoch milliseconds.
+   * @returns Whether the agent may issue commands.
+   */
   allowsAgent(now: number): boolean {
     const lease = this.effective(now)
     return lease.state === 'idle' || lease.state === 'agent'
   }
 
-  /** Whether human input may be forwarded now. */
+  /**
+   * Whether human input may be forwarded now.
+   * @param now - Current epoch milliseconds.
+   * @returns Whether the user holds a valid lease.
+   */
   allowsHuman(now: number): boolean {
     return this.effective(now).state === 'human'
   }
@@ -64,7 +72,6 @@ export class ControlMachine {
   /**
    * Claim the browser for the Agent.
    * @param now - current epoch milliseconds.
-   * @param reason - diagnostic label for the transition.
    * @returns the transition, telling the caller whether a human was displaced.
    */
   claimAgent(now: number): Transition {

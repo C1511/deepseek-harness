@@ -2,7 +2,9 @@ import { t as legalReportT } from '../locales/index.ts'
 import React, { useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   CheckCircle2,
   Download,
   Eye,
@@ -18,13 +20,17 @@ import {
   X,
 } from 'lucide-react'
 import type {
-  EvidenceItem,
+  BrowserTakeoverDecision, BrowserTakeoverPrompt, UKeyBridgeDecision, UKeyBridgePrompt, EvidenceItem,
   ReportTemplate,
   ScheduleConfig,
   SystemAuthType,
   SystemSkillConfig,
 } from '../types/report.ts'
-import { buildEvidencesForDate } from '../data/mockData.ts'
+import { collectSkill } from '../utils/collectSkill.ts'
+import { probeClientBridge, requestHeaders } from '../utils/clientBridge.ts'
+import { legalUrl } from '../utils/legalApi.ts'
+import { DEFAULT_LEGACY_STATIC_HTML_TEMPLATE } from '../utils/staticHtmlScreenshot.ts'
+import { RemoteBrowserTakeoverModal, UKeyClientBridgeModal } from './ExecutionAuthModals.tsx'
 import {
   downloadTemplateSampleDocx,
   parseUploadedTemplateFile,
@@ -42,21 +48,78 @@ interface ReportConfigViewProps {
   onToggleSkill: (skillId: string) => void
   onToggleAllSkills: (enableAll: boolean) => void
   onUpdateSkill: (skill: SystemSkillConfig) => void
+  onMoveSkill: (skillId: string, direction: 'up' | 'down') => void
+  onApplyTestPreset: (host: string) => void
+  onRestoreDefaultSkills: () => void
   onNotify: (msg: string) => void
 }
 
 const SYSTEM_TYPE_LABELS: Record<SystemAuthType, string> = {
+  IE_UKEY: legalReportT('bridge.type'),
   NORMAL: legalReportT('legalReport.components.ReportConfigView.1'),
   API_KEY: legalReportT('legalReport.components.ReportConfigView.2'),
   CAPTCHA_LOGIN: legalReportT('legalReport.components.ReportConfigView.3'),
 }
 
 const SYSTEM_TYPE_OPTIONS: { value: SystemAuthType; label: string }[] = [
+  { value: 'IE_UKEY', label: SYSTEM_TYPE_LABELS.IE_UKEY },
   { value: 'NORMAL', label: legalReportT('legalReport.components.ReportConfigView.4') },
   { value: 'API_KEY', label: legalReportT('legalReport.components.ReportConfigView.5') },
   { value: 'CAPTCHA_LOGIN', label: legalReportT('legalReport.components.ReportConfigView.6') },
 ]
 
+function EngineStatus({
+  onApplyTestPreset,
+  onRestoreDefaultSkills,
+}: {
+  onApplyTestPreset: (host: string) => void
+  onRestoreDefaultSkills: () => void
+}) {
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof probeClientBridge>>>()
+  const [refresh, setRefresh] = useState(0)
+  const [presetHost, setPresetHost] = useState(() => {
+    if (typeof window !== 'undefined' && window.location.hostname && window.location.hostname !== 'localhost') {
+      return window.location.hostname
+    }
+    return '192.168.10.4'
+  })
+  React.useEffect(() => {
+    let active = true
+    setStatus(undefined)
+    void probeClientBridge().then((result) => { if (active) setStatus(result) })
+    return () => { active = false }
+  }, [refresh])
+  return <section className="sz-bridge-status">
+    <strong>{legalReportT('bridge.status')}</strong>
+    <div className="sz-bridge-actions">
+      <span>{legalReportT('bridge.ext')} · {legalReportT(!status ? 'bridge.checking' : status.extensionConnected ? 'bridge.connected' : 'bridge.disconnected')} {status?.extensionVersion}</span>
+      <span>{legalReportT('bridge.chrome')} · {legalReportT(!status ? 'bridge.checking' : status.chromiumAvailable ? 'bridge.available' : 'bridge.offline')}</span>
+      <button type="button" className="sz-btn sz-btn-secondary" onClick={() => { setRefresh(n => n + 1) }}>{legalReportT('bridge.refresh')}</button>
+      <a download href={legalUrl('extension.zip?manifest=v3')}>{legalReportT('bridge.zip')}</a>
+      <a download href={legalUrl('extension.zip?manifest=v2')}>{legalReportT('bridge.oldZip')}</a>
+    </div>
+    <div className="sz-bridge-actions" style={{ marginTop: '10px', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)' }}>
+      <span className="sz-text-secondary" style={{ fontSize: '12px', fontWeight: 500 }}>{legalReportT('bridge.presetTitle')}</span>
+      <input
+        type="text"
+        value={presetHost}
+        onChange={e => { setPresetHost(e.target.value) }}
+        aria-label={legalReportT('bridge.presetHost')}
+        placeholder={legalReportT('bridge.presetHost')}
+        className="sz-input tabular-num"
+        style={{ width: '160px', height: '30px', padding: '0 8px', fontSize: '12px' }}
+      />
+      <button type="button" className="sz-btn sz-btn-primary" onClick={() => { onApplyTestPreset(presetHost) }}>
+        {legalReportT('bridge.presetApply')}
+      </button>
+      <button type="button" className="sz-btn sz-btn-secondary" onClick={onRestoreDefaultSkills}>
+        {legalReportT('bridge.presetRestore')}
+      </button>
+    </div>
+  </section>
+}
+
+/** Report schedules, acquisition rules and evidence previews. */
 export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
   schedule,
   templates,
@@ -68,6 +131,9 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
   onToggleSkill,
   onToggleAllSkills,
   onUpdateSkill,
+  onMoveSkill,
+  onApplyTestPreset,
+  onRestoreDefaultSkills,
   onNotify,
 }) => {
   const [showTemplateModal, setShowTemplateModal] = useState(false)
@@ -89,6 +155,10 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
 
   // Single-point test modal state
   const [testingSkill, setTestingSkill] = useState<SystemSkillConfig | null>(null)
+  const test = useRef<AbortController | null>(null)
+  const [ukey, setUKey] = useState<{ prompt: UKeyBridgePrompt; resolve: (decision: UKeyBridgeDecision) => void }>()
+  const [login, setLogin] = useState<{ prompt: BrowserTakeoverPrompt; resolve: (decision: BrowserTakeoverDecision) => void }>()
+  React.useEffect(() => () => test.current?.abort(), [])
   const [testLoading, setTestLoading] = useState(false)
   const [testEvidence, setTestEvidence] = useState<EvidenceItem | null>(null)
 
@@ -121,9 +191,22 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
 
   const handleSaveRuleConfig = () => {
     if (!configuringSkill) return
+    const metrics = [...new Set(configuringSkill.metrics.map(m => m.trim()).filter(Boolean))]
+    try {
+      const validUrl = (url: string) => /^https?:$/.test(new URL(url).protocol)
+      if (!metrics.length || !validUrl(configuringSkill.target_url)) throw new Error()
+      if (systemTypeDraft === 'IE_UKEY') {
+        if (!validUrl(configuringSkill.client_request_url || configuringSkill.target_url)) throw new Error()
+        requestHeaders(configuringSkill.client_request_headers)
+      }
+    } catch {
+      onNotify(legalReportT('bridge.ruleError'))
+      return
+    }
     const trimmedKey = apiKeyDraft.trim()
     onUpdateSkill({
       ...configuringSkill,
+      metrics,
       system_type: systemTypeDraft,
       api_key: trimmedKey,
       health:
@@ -197,63 +280,38 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
     setTestLoading(true)
     setTestEvidence(null)
 
-    setTimeout(() => {
-      const sampleList = buildEvidencesForDate('2026-12-09')
-      const sample = sampleList[0]
-      const matched =
-        sampleList.find(e => e.skill_id === skill.skill_id) ?? {
-          ...sample,
-          evidence_id: `ev_test_${skill.skill_id}`,
-          skill_id: skill.skill_id,
-          system_name: skill.system_name,
-          menu_path: `${skill.system_name} · ${skill.menu_path}`,
-          target_url: skill.target_url,
-          raw_api_data: {
-            system: skill.system_name,
-            directive_count: 14,
-            completion_rate: '92.9%',
-            status: 'ok',
-          },
-          metrics: [
-            {
-              metric_key: 'directive_count',
-              label: skill.metrics[0] ?? legalReportT('legalReport.components.ReportConfigView.7'),
-              unit: '件',
-              extracted_value: '14',
-              current_value: '14',
-              yesterday_value: '12',
-              mom_change: '+16.7%',
-              is_manually_edited: false,
-              bbox: { x: 262, y: 204, w: 132, h: 40 },
-              kpiIndex: 0,
-            },
-            {
-              metric_key: 'completion_rate',
-              label: skill.metrics[1] ?? legalReportT('legalReport.components.ReportConfigView.8'),
-              unit: '',
-              extracted_value: '92.9%',
-              current_value: '92.9%',
-              yesterday_value: '91.5%',
-              mom_change: '+1.4pt',
-              is_manually_edited: false,
-              bbox: { x: 559, y: 204, w: 132, h: 40 },
-              kpiIndex: 1,
-            },
-          ],
-        }
-      setTestEvidence(matched)
-      setTestLoading(false)
-
-      if (skill.health === 'ERROR') {
-        onUpdateSkill({
-          ...skill,
-          health: 'READY',
-          last_run_text: legalReportT('legalReport.components.ReportConfigView.9'),
-          last_duration_s: 3.7,
-        })
-      }
-    }, 900)
+    test.current?.abort()
+    const controller = new AbortController()
+    const { signal } = controller
+    test.current = controller
+    const start = Date.now()
+    void collectSkill(skill, {
+      statDate: new Date().toLocaleDateString('sv-SE'), reportId: 'preview', signal,
+      ukey: prompt => new Promise((resolve) => {
+        signal.addEventListener('abort', () => { resolve({ action: 'skip' }) }, { once: true })
+        setUKey({ prompt, resolve })
+      }),
+      takeover: prompt => new Promise((resolve) => {
+        signal.addEventListener('abort', () => { resolve({ action: 'skip' }) }, { once: true })
+        setLogin({ prompt, resolve })
+      }),
+    }).then(([page]) => {
+      if (signal.aborted || !page) return
+      setTestEvidence(page)
+      onUpdateSkill({ ...skill, health: page.missing_metrics?.length ? 'ERROR' : 'READY',
+        last_run_text: legalReportT('legalReport.components.ReportConfigView.9'),
+        last_duration_s: (Date.now() - start) / 1000 })
+    }).catch(() => {
+      if (!signal.aborted) onNotify(legalReportT('bridge.testError'))
+    }).finally(() => {
+      if (!signal.aborted) setTestLoading(false)
+    })
   }
+
+  const updateRule = (patch: Partial<SystemSkillConfig>) => {
+    setConfiguringSkill(current => current && ({ ...current, ...patch }))
+  }
+  const legacy = systemTypeDraft === 'IE_UKEY'
 
   return (
     <div className="sz-page">
@@ -286,6 +344,7 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
 
       {/* Main Two-Card Stacked Layout */}
       <main className="sz-main">
+        <EngineStatus onApplyTestPreset={onApplyTestPreset} onRestoreDefaultSkills={onRestoreDefaultSkills} />
         {/* Card A: 日报配置 (Template management + Fault Tolerance; no scheduled timer) */}
         <section className="sz-card sz-card-pad">
           <div className="sz-config-card-head">
@@ -425,8 +484,10 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
           </div>
 
           <div className="sz-skill-grid">
-            {skills.map((skill) => {
+            {skills.map((skill, idx) => {
               const hasApiKey = Boolean(skill.api_key?.trim())
+              const isClientApi = skill.system_type === 'IE_UKEY'
+              const orderNum = skill.execution_order ?? idx + 1
               return (
                 <div
                   key={skill.skill_id}
@@ -437,7 +498,7 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
                   }
                 >
                   <div className="sz-skill-card-body">
-                    {/* Card Header: Checkbox + 系统N + Status */}
+                    {/* Card Header: Order + Checkbox + 系统N + Status */}
                     <div className="sz-skill-card-top">
                       <label className="sz-skill-title-label">
                         <input
@@ -446,35 +507,60 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
                           onChange={() =>{  onToggleSkill(skill.skill_id) }}
                           className="sz-checkbox"
                         />
+                        <span className="tabular-num sz-text-brand sz-nowrap" style={{ fontSize: '12px', fontWeight: 600 }}>
+                          {legalReportT('bridge.orderBadge', { n: orderNum })}
+                        </span>
                         <span className="sz-skill-name sz-truncate">
                           {skill.system_name}
                         </span>
                       </label>
 
-                      {skill.health === 'READY' ? (
-                        <span
-                          className="sz-text-success sz-nowrap"
-                          style={{ fontSize: '12px', fontWeight: 500 }}
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => { onMoveSkill(skill.skill_id, 'up') }}
+                          className="sz-btn-icon"
+                          title={legalReportT('bridge.moveUp')}
+                          aria-label={legalReportT('bridge.moveUp')}
                         >
-                          {legalReportT('legalReport.components.ReportConfigView.27')}</span>
-                      ) : (
-                        <span
-                          className="sz-text-danger sz-nowrap"
-                          style={{ fontSize: '12px', fontWeight: 500 }}
+                          <ArrowUp className="sz-icon-14" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === skills.length - 1}
+                          onClick={() => { onMoveSkill(skill.skill_id, 'down') }}
+                          className="sz-btn-icon"
+                          title={legalReportT('bridge.moveDown')}
+                          aria-label={legalReportT('bridge.moveDown')}
                         >
-                          {legalReportT('legalReport.components.ReportConfigView.28')}</span>
-                      )}
+                          <ArrowDown className="sz-icon-14" />
+                        </button>
+                        {skill.health === 'READY' ? (
+                          <span
+                            className="sz-text-success sz-nowrap"
+                            style={{ fontSize: '12px', fontWeight: 500 }}
+                          >
+                            {legalReportT('legalReport.components.ReportConfigView.27')}</span>
+                        ) : (
+                          <span
+                            className="sz-text-danger sz-nowrap"
+                            style={{ fontSize: '12px', fontWeight: 500 }}
+                          >
+                            {legalReportT('legalReport.components.ReportConfigView.28')}</span>
+                        )}
+                      </div>
                     </div>
 
-                    {/* Target URL */}
+                    {/* Target URL / Client Request URL */}
                     <div
                       className="sz-skill-url tabular-num sz-truncate"
-                      title={skill.target_url}
+                      title={isClientApi ? (skill.client_request_url || skill.target_url) : skill.target_url}
                     >
-                      {skill.target_url}
+                      {isClientApi ? (skill.client_request_url || skill.target_url) : skill.target_url}
                     </div>
 
-                    {/* System Auth Type + Key Status */}
+                    {/* System Auth Type + Acquisition Channel + Static HTML Badge */}
                     <div className="sz-skill-meta">
                       <span className="sz-text-muted">{legalReportT('legalReport.components.ReportConfigView.29')}</span>
                       <span
@@ -483,6 +569,16 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
                       >
                         {SYSTEM_TYPE_LABELS[skill.system_type]}
                       </span>
+                      <span className="sz-divider-dot" aria-hidden="true">·</span>
+                      <span className={isClientApi ? 'sz-text-brand' : 'sz-text-secondary'}>
+                        {legalReportT(isClientApi ? 'bridge.channelClientApi' : 'bridge.channelBrowser')}
+                      </span>
+                      {isClientApi && skill.static_html_template && (
+                        <>
+                          <span className="sz-divider-dot" aria-hidden="true">·</span>
+                          <span className="sz-text-success">{legalReportT('bridge.staticHtmlBound')}</span>
+                        </>
+                      )}
                       {skill.system_type === 'API_KEY' && (
                         <>
                           <span className="sz-divider-dot" aria-hidden="true">
@@ -821,7 +917,7 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() =>{  setTestingSkill(null) }}
+                onClick={() =>{  test.current?.abort(); setTestingSkill(null) }}
                 className="sz-btn-icon"
                 aria-label={legalReportT('legalReport.components.ReportConfigView.65')}
               >
@@ -842,12 +938,18 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
                     className="tabular-num sz-text-muted"
                     style={{ fontSize: '12px' }}
                   >
-                    {legalReportT('legalReport.components.ReportConfigView.68')}{testingSkill.intercept_api} {legalReportT('legalReport.components.ReportConfigView.69')}{testingSkill.wait_selector}
+                    {legalReportT('legalReport.components.ReportConfigView.68')}{testingSkill.system_type === 'IE_UKEY' ? testingSkill.client_request_url : testingSkill.intercept_api} {legalReportT('legalReport.components.ReportConfigView.69')}{testingSkill.wait_selector}
                   </div>
                 </div>
               ) : testEvidence ? (
                 <div className="sz-test-grid">
                   <div className="sz-test-left">
+                    {testEvidence.collection_mode === 'DEMO' && <strong>{legalReportT('bridge.demo')}</strong>}
+                    {testEvidence.collection_mode === 'MANUAL' && <strong>{legalReportT('bridge.manual')}</strong>}
+                    {!!testEvidence.missing_metrics?.length && <div role="alert">
+                      {legalReportT('bridge.partial', { labels: testEvidence.missing_metrics.join('、') })}
+                    </div>}
+                    {testEvidence.metrics.map(m => <div key={m.metric_key}>{m.label}　<strong>{m.extracted_value}{m.unit}</strong></div>)}
                     <div
                       className="sz-text-primary"
                       style={{ fontSize: '13px', fontWeight: 600 }}
@@ -900,7 +1002,7 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
             <div className="sz-modal-footer">
               <button
                 type="button"
-                onClick={() =>{  setTestingSkill(null) }}
+                onClick={() =>{  test.current?.abort(); setTestingSkill(null) }}
                 className="sz-btn sz-btn-primary"
               >
                 {legalReportT('legalReport.components.ReportConfigView.76')}</button>
@@ -931,26 +1033,27 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
             </div>
 
             <div className="sz-modal-body">
-              <div>
-                <div className="sz-field-label">{legalReportT('legalReport.components.ReportConfigView.79')}</div>
-                <div className="sz-readonly-box tabular-num">
-                  {configuringSkill.target_url}
-                </div>
-              </div>
-
-              <div>
-                <div className="sz-field-label">{legalReportT('legalReport.components.ReportConfigView.80')}</div>
-                <div className="sz-readonly-box tabular-num">
-                  {configuringSkill.intercept_api}
-                </div>
-              </div>
-
-              <div>
-                <div className="sz-field-label">{legalReportT('legalReport.components.ReportConfigView.81')}</div>
-                <div className="sz-readonly-box tabular-num">
-                  {configuringSkill.wait_selector}
-                </div>
-              </div>
+              <label className="sz-field-label">{legalReportT('bridge.url')}
+                <input className="sz-input" value={configuringSkill.target_url} onChange={(e) => { updateRule({ target_url: e.target.value }) }} />
+              </label>
+              <label className="sz-field-label">{legalReportT('bridge.mode')}
+                <select className="sz-input" value={configuringSkill.execution_mode ?? 'AUTO'} onChange={(e) => { updateRule({ execution_mode: e.target.value as SystemSkillConfig['execution_mode'] }) }}>
+                  <option value="AUTO">{legalReportT('bridge.auto')}</option>
+                  <option value="REAL">{legalReportT('bridge.real')}</option>
+                  <option value="MOCK">{legalReportT('bridge.mock')}</option>
+                </select>
+              </label>
+              <label className="sz-field-label">{legalReportT('bridge.metrics')}
+                <input className="sz-input" value={configuringSkill.metrics.join(',')} onChange={(e) => { updateRule({ metrics: e.target.value.split(/[,，]/) }) }} />
+              </label>
+              {!legacy && <>
+                <label className="sz-field-label">{legalReportT('bridge.api')}
+                  <input className="sz-input" value={configuringSkill.intercept_api} onChange={(e) => { updateRule({ intercept_api: e.target.value }) }} />
+                </label>
+                <label className="sz-field-label">{legalReportT('bridge.selector')}
+                  <input className="sz-input" value={configuringSkill.wait_selector} onChange={(e) => { updateRule({ wait_selector: e.target.value }) }} />
+                </label>
+              </>}
 
               {/* System Type (Editable Radio Group) */}
               <div>
@@ -982,7 +1085,32 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
                 </div>
               </div>
 
-              {/* Editable API Key */}
+              {legacy && <>
+                <label className="sz-field-label">{legalReportT('bridge.endpoint')}
+                  <input className="sz-input" value={configuringSkill.client_request_url ?? ''} onChange={(e) => { updateRule({ client_request_url: e.target.value }) }} />
+                </label>
+                <label className="sz-field-label">{legalReportT('bridge.method')}
+                  <select className="sz-input" value={configuringSkill.client_request_method ?? 'GET'} onChange={(e) => { updateRule({ client_request_method: e.target.value as SystemSkillConfig['client_request_method'] }) }}>
+                    <option value="GET">{legalReportT('bridge.get')}</option>
+                    <option value="POST">{legalReportT('bridge.post')}</option>
+                    <option value="TAB_MAIN_WORLD">{legalReportT('bridge.tab')}</option>
+                  </select>
+                </label>
+                <label className="sz-field-label">{legalReportT('bridge.pattern')}
+                  <input className="sz-input" value={configuringSkill.tab_url_pattern ?? ''} onChange={(e) => { updateRule({ tab_url_pattern: e.target.value }) }} />
+                </label>
+                <label className="sz-field-label">{legalReportT('bridge.headers')}
+                  <textarea className="sz-textarea" rows={2} value={configuringSkill.client_request_headers ?? ''} onChange={(e) => { updateRule({ client_request_headers: e.target.value }) }} />
+                </label>
+                <label className="sz-field-label">{legalReportT('bridge.body')}
+                  <textarea className="sz-textarea" rows={4} value={configuringSkill.client_request_body ?? ''} onChange={(e) => { updateRule({ client_request_body: e.target.value }) }} />
+                </label>
+                <label className="sz-field-label">{legalReportT('bridge.template')}
+                  <textarea className="sz-textarea" rows={9} value={configuringSkill.static_html_template ?? DEFAULT_LEGACY_STATIC_HTML_TEMPLATE} onChange={(e) => { updateRule({ static_html_template: e.target.value }) }} />
+                </label>
+                <button type="button" className="sz-btn sz-btn-secondary" onClick={() => { updateRule({ static_html_template: DEFAULT_LEGACY_STATIC_HTML_TEMPLATE }) }}>{legalReportT('bridge.reset')}</button>
+              </>}
+              {!legacy && (
               <div className="sz-rule-key-section">
                 <div className="sz-rule-key-head">
                   <label
@@ -1023,6 +1151,7 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
                   </button>
                 </div>
               </div>
+              )}
             </div>
 
             <div className="sz-modal-footer">
@@ -1042,6 +1171,9 @@ export const ReportConfigView: React.FC<ReportConfigViewProps> = ({
           </div>
         </div>
       )}
+      {ukey && <UKeyClientBridgeModal prompt={ukey.prompt} onResolve={(decision) => { setUKey(undefined); ukey.resolve(decision) }} />}
+      {login && <RemoteBrowserTakeoverModal prompt={login.prompt} onMinimize={() => { setLogin(undefined); login.resolve({ action: 'skip' }) }}
+        onResolve={(decision) => { setLogin(undefined); login.resolve(decision) }} />}
     </div>
   )
 }

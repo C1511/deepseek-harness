@@ -11,6 +11,14 @@ kind: "package-reference"
 
 在对话旁运行真实的 Chromium。智能体获得 `browser_*` 工具，用户在右侧栏观看同一页面，并可接管以完成登录、验证码或其他人工步骤。键鼠输入通过经过鉴权的 Connection WebSocket 直接发送给 Chromium，不经过模型。
 
+## 法制报告取证
+
+法制报告工作台使用独立的 1440 × 900 Chromium 会话。接管浏览器完成登录后，交还控制权以采集页面。点击报告指标可以定位到截图中的对应区域。
+
+使用本机 U 盾时，在日报配置中下载扩展，解压后在已登录业务系统的浏览器中加载。仅授权可信的工作台和接口地址。`browser_client_fetch` 需要保持工作台打开并连接扩展。独立 IE 会话无法与 Chromium 共享，此时可在工作台粘贴接口返回数据进行人工补录。
+
+`browser_render_static_screenshot` 离线渲染填充后的 HTML，将 PNG 保存到会话工作目录。给每个数值元素添加 `data-metric-key` 即可返回像素坐标。宿主没有 Chromium 时，工作台仍可在本机绘制接口数据摘要。
+
 ## 上游来源
 
 本包移植自 [`@noext34/dsh-browser` 0.4.3](https://github.com/Noext/dsh-browser)，MIT 许可证保存在 [`LICENSE`](LICENSE)。移植版接入本仓库的 Connection 基路径、本地化服务、主题语义令牌和构建图，并修复了启动失败或空闲回收后无法重试、`chromiumArgs` 未生效、接管请求不通知查看端的问题。

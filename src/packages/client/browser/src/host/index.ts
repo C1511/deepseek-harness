@@ -18,6 +18,11 @@ import type {} from '@deepseek-ai/dsh-attachment'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
 import { FRAME_HEADER_BYTES, FRAME_MAGIC, ROUTE_PROFILE, ROUTE_STATUS, ROUTE_VIEWS, WS_PATH, normalizeAddress, type ClientFrame, type ServerFrame, type StatusPayload } from '../shared/protocol.ts'
 import { discoverExecutable, LaunchError } from './launcher.ts'
+import { existsSync } from 'node:fs'
+import { LegalBridge } from './legal-bridge.ts'
+import { collectPage, type CollectRequest } from './legal-collect.ts'
+import { extensionZip } from './legal-extension.ts'
+import { renderStatic } from './legal-render.ts'
 import { registerTools } from './tools.ts'
 import { BrowserSession } from './session.ts'
 import { createProfiles } from './profiles.ts'
@@ -100,7 +105,8 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   log.info(`dsh-browser ${VERSION} starting`)
-  const executablePath = config.executablePath ?? discoverExecutable()
+  const candidate = config.executablePath ?? discoverExecutable()
+  const executablePath = candidate && existsSync(candidate) ? candidate : undefined
   if (executablePath === undefined) {
     log.warn('no Chromium executable found; dsh-browser stays inert until one is configured')
   }
@@ -149,13 +155,14 @@ export function apply(ctx: Context, config: Config): void {
     if (executablePath === undefined) {
       throw new Error('no Chromium executable is available: set dsh-browser executablePath, or set DSH_BROWSER_EXECUTABLE, or run "npx playwright install chromium"')
     }
-    const profileRoot = profiles.directoryFor(agent)
+    const profileRoot = profiles.directoryFor(agentId === 'legal-report'
+      ? { id: agentId, workspace: { cwd: 'legal-report' } } : agent)
     const session: BrowserSession = new BrowserSession({
       log,
       executablePath,
       profileRoot,
       profileKind: setting.persistentProfile() ? 'persistent' : 'ephemeral',
-      headed: setting.headed(),
+      headed: agentId === 'legal-report' ? false : setting.headed(),
       viewport: { width: config.width, height: config.height },
       quality: setting.quality(),
       startTimeoutMs: 20_000,
@@ -217,10 +224,16 @@ export function apply(ctx: Context, config: Config): void {
     return entry.session
   }
 
+  const bridge = new LegalBridge()
+  ctx.effect(() => () => { bridge.dispose() }, 'legal-report: close bridge')
+  const render = (input: Parameters<typeof renderStatic>[2], signal: AbortSignal) =>
+    renderStatic(executablePath, config.chromiumArgs, input, signal)
+
   // ---- Agent tools ----
   ctx.inject(['tools'], (toolCtx) => registerTools(toolCtx, {
     log,
     config,
+    bridge, render,
     getSession: (agent) => sessionFor(agent, agent.id),
     requireSession: (agentId) => requireSession(agentId),
     executableAvailable: () => executablePath !== undefined,
@@ -260,6 +273,47 @@ export function apply(ctx: Context, config: Config): void {
   // ---- HTTP status and views ----
   ctx.inject(['connection'], (connectionCtx) => {
     const connection = connectionCtx.connection
+    let collecting = false
+    connectionCtx.effect(() => connection.fetch.register({
+      path: '/api/legal-report/client-bridge', methods: ['GET', 'POST'], requestBody: 'buffered',
+      fetch: request => bridge.fetch(request, executablePath !== undefined),
+    }), 'legal-report: client bridge')
+    connectionCtx.effect(() => connection.fetch.register({
+      path: '/api/legal-report/extension.zip', methods: ['GET'], requestBody: 'buffered',
+      fetch(request) {
+        const legacy = new URL(request.url).searchParams.get('manifest') === 'v2'
+        return Promise.resolve(new Response(new Uint8Array(extensionZip(legacy)), { headers: {
+          'Content-Type': 'application/zip',
+          'Content-Disposition': `attachment; filename="dsh-legal-bridge-${legacy ? 'v2' : 'v3'}.zip"`,
+        } }))
+      },
+    }), 'legal-report: extension')
+    connectionCtx.effect(() => connection.fetch.register({
+      path: '/api/legal-report/render-static-screenshot', methods: ['POST'], requestBody: 'buffered',
+      async fetch(request) {
+        try {
+          return Response.json(await render(await request.json() as Parameters<typeof render>[0], request.signal))
+        } catch (error) {
+          log.warn('Static screenshot unavailable', error)
+          return Response.json({ ok: false, reason: 'render_failed' }, { status: 422 })
+        }
+      },
+    }), 'legal-report: static screenshot')
+    connectionCtx.effect(() => connection.fetch.register({
+      path: '/api/legal-report/browser-collect', methods: ['POST'], requestBody: 'buffered',
+      async fetch(request) {
+        if (collecting) return Response.json({ ok: false, errorCode: 'BROWSER_BUSY' }, { status: 409 })
+        collecting = true
+        try {
+          const input = await request.json() as CollectRequest
+          const session = sessionFor({ id: 'legal-report' }, 'legal-report')
+          return Response.json(await collectPage(session, input, request.signal), { headers: { 'Cache-Control': 'no-store' } })
+        } catch (error) {
+          log.warn('Legal report collection failed', error)
+          return Response.json({ ok: false, errorCode: executablePath ? 'COLLECTION_FAILED' : 'NO_CHROMIUM' }, { status: 422 })
+        } finally { collecting = false }
+      },
+    }), 'legal-report: page collection')
     connectionCtx.effect(() => connection.fetch.register({
       path: ROUTE_STATUS,
       methods: ['GET'],
@@ -327,7 +381,8 @@ export function apply(ctx: Context, config: Config): void {
 
     const handleViewer = async (ws: WebSocket, agentId: string): Promise<void> => {
       if (agentId === '') { ws.close(4400, 'agentId is required'); return }
-      const agent = webCtx.agents.get(agentId as never)
+      const agent = agentId === 'legal-report' && entries.has(agentId)
+        ? { id: agentId } : webCtx.agents.get(agentId as never)
       if (agent === undefined) { ws.close(4404, 'unknown Session'); return }
       // Frames can arrive while Chromium starts, which takes seconds. Attaching the
       // listener only after that wait dropped every early resize — the viewer kept

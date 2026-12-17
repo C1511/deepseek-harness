@@ -1,4 +1,6 @@
 import type {
+  UKeyBridgeDecision,
+  UKeyBridgePrompt,
   BrowserTakeoverDecision,
   BrowserTakeoverPrompt,
   ContentBlock,
@@ -12,7 +14,8 @@ import type {
   SkillExecution,
   SystemSkillConfig,
 } from '../types/report.ts'
-import { buildContentBlocksForDate, buildEvidencesForDate } from '../data/mockData.ts'
+import { collectSkill, evidenceText, isDemo } from './collectSkill.ts'
+import { t as legalReportT } from '../locales/index.ts'
 
 /**
  * Standard AG-UI (Agent-User Interaction Protocol) event union
@@ -20,6 +23,8 @@ import { buildContentBlocksForDate, buildEvidencesForDate } from '../data/mockDa
  * and can seamlessly switch to a backend SSE stream in production.
  */
 export type AgUiEvent =
+  | { type: 'CUSTOM'; runId: string; reportId: string; timestamp: string; name: 'UKEY_BRIDGE_REQUIRED'; value: UKeyBridgePrompt }
+  | { type: 'CUSTOM'; runId: string; reportId: string; timestamp: string; name: 'UKEY_BRIDGE_RESOLVED'; value: { skillId: string } }
   | {
     type: 'RUN_STARTED'
     runId: string
@@ -123,6 +128,7 @@ export type AgUiEvent =
         normal: number
         apiKey: number
         captchaLogin: number
+        ieUkey: number
       }
       keyChecks: KeyCheckItem[]
     }
@@ -204,6 +210,8 @@ export type AgUiEvent =
 type AgUiListener = (event: AgUiEvent) => void
 
 interface ActiveRunControl {
+  abort: AbortController
+  ukeyResolver?: ((decision: UKeyBridgeDecision) => void) | undefined
   cancelled: boolean
   timers: Set<ReturnType<typeof setTimeout>>
   keyAuthResolver?: ((decision: KeyAuthDecision) => void) | undefined
@@ -329,6 +337,8 @@ class AgUiOrchestrator {
     const ctrl = this.runs.get(reportId)
     if (!ctrl) return
     ctrl.cancelled = true
+    ctrl.abort.abort()
+    ctrl.ukeyResolver?.({ action: 'skip' })
     ctrl.timers.forEach((t) =>{  clearTimeout(t) })
     ctrl.timers.clear()
     if (ctrl.keyAuthResolver) {
@@ -350,6 +360,55 @@ class AgUiOrchestrator {
     Array.from(this.runs.keys()).forEach((id) =>{  this.cancelRun(id) })
   }
 
+  resolveUKeyBridge(reportId: string, decision: UKeyBridgeDecision) {
+    this.runs.get(reportId)?.ukeyResolver?.(decision)
+  }
+
+  private async runSkill(
+    ctrl: ActiveRunControl, reportId: string, runId: string, statDate: string, skill: SystemSkillConfig, simulateTimeout = false,
+  ) {
+    const skillId = skill.skill_id
+    const call = { reportId, runId, skillId, toolCallId: `${runId}_${skillId}` }
+    const started = Date.now()
+    this.emit({ ...call, type: 'TOOL_CALL_START', timestamp: nowTimestamp(), systemName: skill.system_name,
+      interceptApi: skill.system_type === 'IE_UKEY' ? skill.client_request_url || skill.target_url : skill.intercept_api })
+    let evidences: EvidenceItem[] = []
+    let errorMsg = legalReportT('bridge.skipped')
+    const event = { type: 'CUSTOM' as const, runId, reportId }
+    try {
+      if (simulateTimeout) throw new Error(legalReportT('bridge.timeout'))
+      evidences = await collectSkill(skill, {
+        reportId, statDate, signal: ctrl.abort.signal,
+        takeover: async (prompt) => {
+          const pending = this.waitForBrowserTakeover(reportId)
+          this.emit({ ...event, name: 'SKILL_WAITING_LOGIN', value: { skillId }, timestamp: nowTimestamp() })
+          this.emit({ ...event, name: 'BROWSER_TAKEOVER_REQUIRED', value: prompt, timestamp: nowTimestamp() })
+          const decision = await pending
+          if (!decision || ctrl.cancelled) return { action: 'skip' }
+          this.emit({ ...event, name: 'BROWSER_TAKEOVER_RESOLVED', value: { skillId, action: decision.action }, timestamp: nowTimestamp() })
+          return decision
+        },
+        ukey: async (prompt) => {
+          const pending = new Promise<UKeyBridgeDecision>((resolve) => { ctrl.ukeyResolver = resolve })
+          this.emit({ ...event, name: 'UKEY_BRIDGE_REQUIRED', value: prompt, timestamp: nowTimestamp() })
+          const decision = await pending
+          ctrl.ukeyResolver = undefined
+          if (!ctrl.cancelled) this.emit({ ...event, name: 'UKEY_BRIDGE_RESOLVED', value: { skillId }, timestamp: nowTimestamp() })
+          return decision
+        },
+      })
+    } catch (error) {
+      errorMsg = error instanceof Error ? error.message : legalReportT('bridge.failed')
+    }
+    const missing = evidences.flatMap(page => page.missing_metrics ?? [])
+    if (missing.length) errorMsg = legalReportT('bridge.partial', { labels: missing.join('、') })
+    const complete = evidences.length > 0 && missing.length === 0
+    if (!ctrl.cancelled) this.emit({ ...call, type: 'TOOL_CALL_RESULT', timestamp: nowTimestamp(),
+      durationMs: Date.now() - started, evidences, status: complete ? 'SUCCESS' : 'FAILED',
+      ...(!complete && { errorMsg }) })
+    return evidences
+  }
+
   async startReportGenerationRun(params: {
     reportId: string
     statDate: string
@@ -366,7 +425,7 @@ class AgUiOrchestrator {
     } = params
     this.cancelRun(reportId)
 
-    const ctrl: ActiveRunControl = { cancelled: false, timers: new Set() }
+    const ctrl: ActiveRunControl = { abort: new AbortController(), cancelled: false, timers: new Set() }
     this.runs.set(reportId, ctrl)
     const runId = `run_${Date.now().toString(36)}`
 
@@ -410,6 +469,7 @@ class AgUiOrchestrator {
           normal: normalSkills.length,
           apiKey: apiKeySkills.length,
           captchaLogin: captchaSkills.length,
+          ieUkey: enabledSkills.filter(s => s.system_type === 'IE_UKEY').length,
         },
         keyChecks: initialKeyChecks,
       },
@@ -599,7 +659,7 @@ class AgUiOrchestrator {
       timestamp: nowTimestamp(),
     })
 
-    // STEP 2: 系统取数并发执行 (Normal & verified Key skills run concurrently; CAPTCHA skills open wide remote browser modal)
+    // One live Chromium session and one interactive prompt at a time.
     this.emit({
       type: 'STEP_STARTED',
       runId,
@@ -608,252 +668,26 @@ class AgUiOrchestrator {
       timestamp: nowTimestamp(),
     })
 
-    const fullEvidences = buildEvidencesForDate(statDate, {
-      omitSys3: false,
-      seedShift: 1,
-    })
     const evidenceBySkill = new Map<string, EvidenceItem[]>()
-    for (const ev of fullEvidences) {
-      const list = evidenceBySkill.get(ev.skill_id) ?? []
-      list.push(ev)
-      evidenceBySkill.set(ev.skill_id, list)
-    }
-
-    const willFailSys3Timeout =
-      simulateSys3Timeout &&
-      !skippedSkillIds.has('skill_sys_03') &&
-      enabledSkills.some(s => s.skill_id === 'skill_sys_03')
-
-    const autoSkills = enabledSkills.filter(
-      s =>
-        s.system_type !== 'CAPTCHA_LOGIN' && !skippedSkillIds.has(s.skill_id),
-    )
-
-    const autoPromises = autoSkills.map(async (sk, idx) => {
-      const startDelay = 120 + Math.floor(idx / 3) * 300 + (idx % 3) * 80
-      if (!(await this.sleep(reportId, startDelay))) return
-
-      const toolCallId = `${runId}_${sk.skill_id}`
-      this.emit({
-        type: 'TOOL_CALL_START',
-        runId,
-        reportId,
-        toolCallId,
-        skillId: sk.skill_id,
-        systemName: sk.system_name,
-        interceptApi: sk.intercept_api,
-        timestamp: nowTimestamp(),
-      })
-
-      const execTime = 680 + (idx % 4) * 300
-      if (!(await this.sleep(reportId, execTime))) return
-
-      const isSys3Timeout =
-        willFailSys3Timeout && sk.skill_id === 'skill_sys_03'
-      const ts = nowTimestamp()
-
-      if (isSys3Timeout) {
-        this.emit({
-          type: 'TOOL_CALL_RESULT',
-          runId,
-          reportId,
-          toolCallId,
-          skillId: sk.skill_id,
-          status: 'FAILED',
-          durationMs: 12400,
-          evidences: [],
-          errorMsg: '页面加载超时，涉案财物统计台账未返回',
-          timestamp: ts,
-        })
-      } else {
-        const matchedEvs = (evidenceBySkill.get(sk.skill_id) ?? []).map(e => ({
-          ...e,
-          captured_at: ts,
-        }))
-        this.emit({
-          type: 'TOOL_CALL_RESULT',
-          runId,
-          reportId,
-          toolCallId,
-          skillId: sk.skill_id,
-          status: 'SUCCESS',
-          durationMs: 2400 + idx * 280,
-          evidences: matchedEvs,
-          timestamp: ts,
-        })
+    let manualSys3Text: string | undefined
+    for (const skill of enabledSkills) {
+      const skillId = skill.skill_id
+      if (skippedSkillIds.has(skillId)) continue
+      const timeout = simulateSys3Timeout && skillId === 'skill_sys_03' && isDemo(skill)
+      let pages = await this.runSkill(ctrl, reportId, runId, statDate, skill, timeout)
+      if (ctrl.cancelled) return
+      if (timeout) {
+        const decisionPromise = this.waitForHitl(reportId)
+        this.emit({ type: 'CUSTOM', reportId, runId, name: 'HITL_INTERRUPT', timestamp: nowTimestamp(),
+          value: { reportId, skillId, systemName: skill.system_name, metricLabel: skill.metrics.join('/'), errorMsg: legalReportT('bridge.timeout') } })
+        const decision = await decisionPromise
+        if (!decision || ctrl.abort.signal.aborted) return
+        this.emit({ type: 'CUSTOM', reportId, runId, name: 'HITL_RESOLVED', timestamp: nowTimestamp(), value: { skillId, action: decision.action } })
+        if (decision.action === 'retry') pages = await this.runSkill(ctrl, reportId, runId, statDate, skill)
+        if (decision.action === 'manual') manualSys3Text = decision.manualText
+        if (this.runs.get(reportId) !== ctrl) return
       }
-    })
-
-    // Captcha / Credential systems trigger sequential wide-screen Remote Browser Takeover modal
-    const captchaTask = (async () => {
-      if (captchaSkills.length === 0) return
-      if (!(await this.sleep(reportId, 380))) return
-
-      for (const sk of captchaSkills) {
-        if (this.runs.get(reportId)?.cancelled) return
-
-        this.emit({
-          type: 'CUSTOM',
-          runId,
-          reportId,
-          name: 'SKILL_WAITING_LOGIN',
-          value: { skillId: sk.skill_id },
-          timestamp: nowTimestamp(),
-        })
-
-        this.emit({
-          type: 'CUSTOM',
-          runId,
-          reportId,
-          name: 'BROWSER_TAKEOVER_REQUIRED',
-          value: {
-            reportId,
-            skillId: sk.skill_id,
-            systemName: sk.system_name,
-            targetUrl: sk.target_url,
-            menuPath: sk.menu_path,
-          },
-          timestamp: nowTimestamp(),
-        })
-
-        const decision = await this.waitForBrowserTakeover(reportId)
-        if (!decision || this.runs.get(reportId)?.cancelled) return
-
-        this.emit({
-          type: 'CUSTOM',
-          runId,
-          reportId,
-          name: 'BROWSER_TAKEOVER_RESOLVED',
-          value: { skillId: sk.skill_id, action: decision.action },
-          timestamp: nowTimestamp(),
-        })
-
-        const toolCallId = `${runId}_${sk.skill_id}`
-        if (decision.action === 'complete_login') {
-          this.emit({
-            type: 'TOOL_CALL_START',
-            runId,
-            reportId,
-            toolCallId,
-            skillId: sk.skill_id,
-            systemName: sk.system_name,
-            interceptApi: sk.intercept_api,
-            timestamp: nowTimestamp(),
-          })
-
-          if (!(await this.sleep(reportId, 950))) return
-
-          const ts = nowTimestamp()
-          const matchedEvs = (evidenceBySkill.get(sk.skill_id) ?? []).map(
-            e => ({
-              ...e,
-              captured_at: ts,
-            }),
-          )
-          this.emit({
-            type: 'TOOL_CALL_RESULT',
-            runId,
-            reportId,
-            toolCallId,
-            skillId: sk.skill_id,
-            status: 'SUCCESS',
-            durationMs: 3600,
-            evidences: matchedEvs,
-            timestamp: ts,
-          })
-        } else {
-          skippedSkillIds.add(sk.skill_id)
-          this.emit({
-            type: 'TOOL_CALL_RESULT',
-            runId,
-            reportId,
-            toolCallId,
-            skillId: sk.skill_id,
-            status: 'FAILED',
-            durationMs: 0,
-            evidences: [],
-            errorMsg: '用户暂先跳过远程浏览器登录接管',
-            timestamp: nowTimestamp(),
-          })
-        }
-      }
-    })()
-
-    await Promise.all([...autoPromises, captchaTask])
-    if (this.runs.get(reportId)?.cancelled) return
-
-    // Optional HITL Pause when Sys3 timed out
-    let omitSys3InDraft = skippedSkillIds.has('skill_sys_03')
-    const omitSys4InDraft = skippedSkillIds.has('skill_sys_04')
-    let manualSys3Text: string | null = null
-
-    if (willFailSys3Timeout) {
-      this.emit({
-        type: 'CUSTOM',
-        runId,
-        reportId,
-        name: 'HITL_INTERRUPT',
-        value: {
-          reportId,
-          skillId: 'skill_sys_03',
-          systemName: '系统3',
-          metricLabel: '涉案财物入库与处置',
-          errorMsg: '页面加载超时，涉案财物统计台账未返回',
-        },
-        timestamp: nowTimestamp(),
-      })
-
-      const decision = await this.waitForHitl(reportId)
-      if (!decision || this.runs.get(reportId)?.cancelled) return
-
-      this.emit({
-        type: 'CUSTOM',
-        runId,
-        reportId,
-        name: 'HITL_RESOLVED',
-        value: { skillId: 'skill_sys_03', action: decision.action },
-        timestamp: nowTimestamp(),
-      })
-
-      if (decision.action === 'retry') {
-        const retryToolId = `${runId}_skill_sys_03_retry`
-        this.emit({
-          type: 'TOOL_CALL_START',
-          runId,
-          reportId,
-          toolCallId: retryToolId,
-          skillId: 'skill_sys_03',
-          systemName: '系统3',
-          interceptApi: '/api/v1/sys03/property-daily-stat',
-          timestamp: nowTimestamp(),
-        })
-        if (!(await this.sleep(reportId, 1100))) return
-
-        const ts = nowTimestamp()
-        const recoveredEvs = (evidenceBySkill.get('skill_sys_03') ?? []).map(
-          e => ({
-            ...e,
-            captured_at: ts,
-          }),
-        )
-        this.emit({
-          type: 'TOOL_CALL_RESULT',
-          runId,
-          reportId,
-          toolCallId: retryToolId,
-          skillId: 'skill_sys_03',
-          status: 'SUCCESS',
-          durationMs: 3200,
-          evidences: recoveredEvs,
-          timestamp: ts,
-        })
-        omitSys3InDraft = false
-      } else if (decision.action === 'manual') {
-        manualSys3Text = decision.manualText.trim()
-        omitSys3InDraft = true
-      } else {
-        omitSys3InDraft = true
-      }
+      if (pages.length) evidenceBySkill.set(skillId, pages)
     }
 
     this.emit({
@@ -897,24 +731,22 @@ class AgUiOrchestrator {
       timestamp: nowTimestamp(),
     })
 
-    const rawBlocks = buildContentBlocksForDate(statDate, {
-      omitSys3: omitSys3InDraft,
-      omitSys4: omitSys4InDraft,
-    })
-    const targetBlocks: ContentBlock[] = rawBlocks.map((blk) => {
-      if (manualSys3Text && blk.failed_skill_id === 'skill_sys_03') {
-        return {
-          ...blk,
-          text: `涉案财物规范管理方面，${manualSys3Text}（人工补录）。`,
-          failed_skill_id: undefined,
-        }
-      }
-      return blk
-    })
-
+    const targetBlocks: ContentBlock[] = [{ type: 'h1', id: 'title', text: legalReportT('legalReport.LegalReportPage.2', { p0: statDate }) }]
     const evidenceLookup = new Map<string, EvidenceItem>()
-    for (const ev of fullEvidences) {
-      evidenceLookup.set(ev.evidence_id, ev)
+    for (const skill of enabledSkills) {
+      const id = skill.skill_id
+      const pages = evidenceBySkill.get(id)
+      if (pages) {
+        for (const page of pages) {
+          evidenceLookup.set(page.evidence_id, page)
+          targetBlocks.push({ id: page.evidence_id, type: 'paragraph', text: evidenceText(page),
+            failed_skill_id: page.missing_metrics?.length ? id : undefined })
+        }
+      } else {
+        const note = id === 'skill_sys_03' && manualSys3Text ? `${legalReportT('bridge.manual')}（${manualSys3Text}）` : ''
+        targetBlocks.push({ type: 'paragraph', id, failed_skill_id: id,
+          text: `{{failed:${id}:${skill.system_name}:${skill.metrics.join('/') || legalReportT('bridge.failedBlock')}}}${note}` })
+      }
     }
 
     for (const block of targetBlocks) {
@@ -984,8 +816,7 @@ class AgUiOrchestrator {
       })
     }
 
-    const hasMissingInDraft =
-      (omitSys3InDraft && !manualSys3Text) || omitSys4InDraft
+    const hasMissingInDraft = targetBlocks.some(block => block.failed_skill_id)
     const finalStatus: ReportStatus = hasMissingInDraft
       ? 'PARTIAL_SUCCESS'
       : 'COMPLETED'
@@ -1011,13 +842,13 @@ class AgUiOrchestrator {
   async startPartialRetryRun(params: {
     reportId: string
     statDate: string
-    targetSkills: { skill_id: string; system_name: string; intercept_api: string }[]
+    targetSkills: SystemSkillConfig[]
   }) {
     const { reportId, statDate, targetSkills } = params
     if (targetSkills.length === 0) return
 
     this.cancelRun(reportId)
-    const ctrl: ActiveRunControl = { cancelled: false, timers: new Set() }
+    const ctrl: ActiveRunControl = { abort: new AbortController(), cancelled: false, timers: new Set() }
     this.runs.set(reportId, ctrl)
     const runId = `retry_${Date.now().toString(36)}`
 
@@ -1036,49 +867,15 @@ class AgUiOrchestrator {
       timestamp: nowTimestamp(),
     })
 
-    const fullEvidences = buildEvidencesForDate(statDate, {
-      omitSys3: false,
-      seedShift: 0,
-    })
-
-    for (const sk of targetSkills) {
-      this.emit({
-        type: 'TOOL_CALL_START',
-        runId,
-        reportId,
-        toolCallId: `${runId}_${sk.skill_id}`,
-        skillId: sk.skill_id,
-        systemName: sk.system_name,
-        interceptApi: sk.intercept_api,
-        timestamp: nowTimestamp(),
-      })
+    const recoveredSkillIds: string[] = []
+    let firstRecoveredEv: EvidenceItem | undefined
+    for (const skill of targetSkills) {
+      const pages = await this.runSkill(ctrl, reportId, runId, statDate, skill)
+      if (ctrl.cancelled) return
+      if (pages.length && !pages.some(page => page.missing_metrics?.length)) recoveredSkillIds.push(skill.skill_id)
+      firstRecoveredEv ??= pages[0]
     }
-
-    if (!(await this.sleep(reportId, 1300))) return
-
     const ts = nowTimestamp()
-    const recoveredSkillIds = targetSkills.map(s => s.skill_id)
-    let firstRecoveredEv: EvidenceItem | null = null
-
-    for (const sk of targetSkills) {
-      const matched = fullEvidences
-        .filter(e => e.skill_id === sk.skill_id)
-        .map(e => ({ ...e, captured_at: ts }))
-      if (!firstRecoveredEv && matched[0]) {
-        firstRecoveredEv = matched[0]
-      }
-      this.emit({
-        type: 'TOOL_CALL_RESULT',
-        runId,
-        reportId,
-        toolCallId: `${runId}_${sk.skill_id}`,
-        skillId: sk.skill_id,
-        status: 'SUCCESS',
-        durationMs: 3400,
-        evidences: matched,
-        timestamp: ts,
-      })
-    }
 
     this.emit({
       type: 'STEP_FINISHED',
@@ -1119,7 +916,7 @@ class AgUiOrchestrator {
       type: 'RUN_FINISHED',
       runId,
       reportId,
-      finalStatus: 'COMPLETED',
+      finalStatus: recoveredSkillIds.length === targetSkills.length ? 'COMPLETED' : 'PARTIAL_SUCCESS',
       timestamp: ts,
     })
 
@@ -1127,4 +924,5 @@ class AgUiOrchestrator {
   }
 }
 
+/** Shared report event bus and interactive task controller. */
 export const agUiOrchestrator = new AgUiOrchestrator()

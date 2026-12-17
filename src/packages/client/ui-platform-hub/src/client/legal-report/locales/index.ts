@@ -1,8 +1,14 @@
 import { zh } from './zh.ts'
 
+/** Legal report translation keys. */
 export type LegalReportLocaleKey = keyof typeof zh
 
-/** Translate the migrated Chinese-only simulation and interpolate its dynamic values. */
+/**
+ * Translate a legal report message.
+ * @param key - Message identifier.
+ * @param params - Values for named placeholders.
+ * @returns The localized message.
+ */
 export function t(
   key: LegalReportLocaleKey,
   params: Readonly<Record<string, string | number>> = {},

@@ -50,6 +50,7 @@ const STATUS_OPTIONS: { value: '' | ReportStatus; label: string }[] = [
   { value: 'FAILED', label: legalReportT('legalReport.components.ReportListView.6') },
 ]
 
+/** Browse daily reports and review enabled systems before starting collection. */
 export const ReportListView: React.FC<ReportListViewProps> = ({
   reports,
   skills,
@@ -702,6 +703,13 @@ export const ReportListView: React.FC<ReportListViewProps> = ({
                           s => s.system_type === 'CAPTCHA_LOGIN',
                         ).length
                       }
+                    </strong>
+                  </span>
+                  <span className="sz-divider-dot" aria-hidden="true">·</span>
+                  <span>
+                    {legalReportT('bridge.summary')}{' '}
+                    <strong className="tabular-num sz-text-primary">
+                      {enabledSkills.filter(s => s.system_type === 'IE_UKEY').length}
                     </strong>
                   </span>
                 </div>

@@ -27,6 +27,7 @@ export interface CdpTransport {
 /** A command failure reported by Chromium, not by us. */
 export class CdpError extends Error {
   override readonly name = 'CdpError'
+  /** Protocol command that failed. */
   readonly method: string
 
   constructor(method: string, message: string) {
@@ -195,7 +196,12 @@ export async function connectCdp(url: string, signal?: AbortSignal): Promise<{ c
   return { connection, socket }
 }
 
-/** Fetch the browser's own websocket URL from a debugging HTTP endpoint. */
+/**
+ * Fetch the browser's own websocket URL from a debugging HTTP endpoint.
+ * @param port - Remote debugging port.
+ * @param host - Debugging interface address.
+ * @returns The browser WebSocket URL and version.
+ */
 export async function browserEndpoint(port: number, host = '127.0.0.1'): Promise<{ webSocketDebuggerUrl: string; browser: string }> {
   const response = await fetch(`http://${host}:${port}/json/version`)
   if (!response.ok) throw new Error(`CDP version endpoint answered ${response.status}`)

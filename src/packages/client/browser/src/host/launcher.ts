@@ -41,6 +41,7 @@ export interface LaunchOptions {
 /** Why a launch failed in a way the user can act on. */
 export class LaunchError extends Error {
   override readonly name = 'LaunchError'
+  /** Recovery suggestion for the launcher UI. */
   readonly hint: string
 
   constructor(message: string, hint: string, options?: { cause?: unknown }) {

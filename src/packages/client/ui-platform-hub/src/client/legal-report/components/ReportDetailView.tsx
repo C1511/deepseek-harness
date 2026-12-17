@@ -28,16 +28,19 @@ import type {
   ActiveRunState,
   ActiveTraceSelection,
   BrowserTakeoverDecision,
+  UKeyBridgeDecision,
   ContentBlock,
   DailyReportTask,
   EvidenceItem,
   HitlDecision,
   KeyAuthDecision,
 } from '../types/report.ts'
+import { KPI_BBOXES } from '../utils/staticHtmlScreenshot.ts'
 import { SystemSnapshotCanvas } from './SystemSnapshotCanvas.tsx'
 import {
   KeyRenewalModal,
   RemoteBrowserTakeoverModal,
+  UKeyClientBridgeModal,
 } from './ExecutionAuthModals.tsx'
 
 interface ReportDetailViewProps {
@@ -49,6 +52,7 @@ interface ReportDetailViewProps {
   onRetryFailedSkills: (reportId: string, skillId?: string) => void
   onResolveKeyAuth?: (decision: KeyAuthDecision) => void
   onResolveBrowserTakeover?: (decision: BrowserTakeoverDecision) => void
+  onResolveUKeyBridge?: (decision: UKeyBridgeDecision) => void
   onResolveHitl?: (decision: HitlDecision) => void
   onToggleArchive: (reportId: string) => void
   onExportWord: (report: DailyReportTask) => void
@@ -110,6 +114,7 @@ function parseBlockSegments(text: string): ParsedSegment[] {
   return segments
 }
 
+/** Review report paragraphs alongside their captured evidence. */
 export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
   report,
   activeRun,
@@ -120,6 +125,7 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
   onResolveKeyAuth,
   onResolveBrowserTakeover,
   onResolveHitl,
+  onResolveUKeyBridge,
   onToggleArchive,
   onExportWord,
   onNotify,
@@ -136,6 +142,7 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
   const isDraggingRef = useRef(false)
 
   useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
     const mq = window.matchMedia('(min-width: 1024px)')
     const handleChange = (e: MediaQueryListEvent) =>{  setIsDesktop(e.matches) }
     mq.addEventListener('change', handleChange)
@@ -168,6 +175,8 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
   })
 
   // Canvas zoom & lightbox fullscreen & JSON modal
+  const [preferStructured, setStructured] = useState(false)
+  const [htmlOpen, setHtmlOpen] = useState(false)
   const [zoom, setZoom] = useState(1)
   const [fullscreenOpen, setFullscreenOpen] = useState(false)
   const [jsonModalData, setJsonModalData] = useState<{
@@ -240,6 +249,7 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
         setExpandedSteps({ step1: true, step2: false, step3: false, step4: true })
       } else if (
         activeRun.phase === 'step2' ||
+        activeRun.phase === 'ukey_auth' ||
         activeRun.phase === 'browser_takeover' ||
         activeRun.phase === 'hitl'
       ) {
@@ -366,6 +376,10 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
   const activeEvidence: EvidenceItem | null =
     currentSkillEvidences[activePageIdx] ?? currentSkillEvidences[0] ?? null
 
+  // Never overlay measured page coordinates on a preview missing some KPI cards.
+  const fitsPreview = (activeEvidence?.metrics.length ?? 0) <= KPI_BBOXES.length
+  const structured = preferStructured && fitsPreview
+
   const activeSkillExecution = useMemo(
     () => report.skill_executions.find(s => s.skill_id === activeSkillId) ?? null,
     [report.skill_executions, activeSkillId],
@@ -399,7 +413,7 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
     const targetBlock = report.content_blocks.find(b => b.text.includes(token))
     if (targetBlock) {
       const el = blockRefs.current[targetBlock.id]
-      if (el) {
+      if (el && typeof el.scrollIntoView === 'function') {
         el.scrollIntoView({ behavior: 'smooth', block: 'center' })
       }
       setFlashedBlockId(null)
@@ -1278,6 +1292,7 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
                         {legalReportT('legalReport.components.ReportDetailView.53')}{activeRun.systemTypeCounts.normal} {legalReportT('legalReport.components.ReportDetailView.54')}{' '}
                         {activeRun.systemTypeCounts.apiKey} {legalReportT('legalReport.components.ReportDetailView.55')}{' '}
                         {activeRun.systemTypeCounts.captchaLogin}
+                        {legalReportT('bridge.count', { count: activeRun.systemTypeCounts.ieUkey ?? 0 })}
                       </div>
                     ) : (
                       <div>
@@ -1767,11 +1782,30 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
             </div>
 
             {/* Snapshot Canvas Viewport + Floating Toolbar */}
+            {activeEvidence && <div className="sz-bridge-actions sz-evidence-actions">
+              <strong>{legalReportT(!activeEvidence.screenshot_data_url || structured ? 'bridge.canvas' :
+                activeEvidence.screenshot_source === 'REMOTE_BROWSER' ? 'bridge.remote' : 'bridge.static')}</strong>
+              {activeEvidence.collection_mode === 'MANUAL' && <span>{legalReportT('bridge.manual')}</span>}
+              {activeEvidence.collection_mode === 'DEMO' && <span>{legalReportT('bridge.demo')}</span>}
+              {activeEvidence.screenshot_data_url && <>
+                {fitsPreview && (
+                  <button type="button" className="sz-btn sz-btn-secondary" onClick={() => { setStructured(prev => !prev) }}>
+                    {legalReportT(structured ? 'bridge.image' : 'bridge.canvas')}
+                  </button>
+                )}
+                <a href={activeEvidence.screenshot_data_url} download={`${activeEvidence.evidence_id}.${activeEvidence.screenshot_data_url.startsWith('data:image/png') ? 'png' : 'svg'}`}>
+                  {legalReportT('bridge.download')}
+                </a>
+              </>}
+              {activeEvidence.populated_static_html && <button type="button" className="sz-btn sz-btn-secondary" onClick={() => { setHtmlOpen(true) }}>
+                {legalReportT('bridge.html')}
+              </button>}
+            </div>}
             <div className="sz-canvas-stage">
               {activeEvidence ? (
                 <>
                   <SystemSnapshotCanvas
-                    evidence={activeEvidence}
+                    structured={structured} evidence={activeEvidence}
                     activeMetricKey={
                       activeTrace?.evidenceId === activeEvidence.evidence_id
                         ? activeTrace.metricKey
@@ -2245,7 +2279,7 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
           </div>
           <div className="sz-lightbox-body">
             <SystemSnapshotCanvas
-              evidence={activeEvidence}
+              structured={structured} evidence={activeEvidence}
               activeMetricKey={
                 activeTrace?.evidenceId === activeEvidence.evidence_id
                   ? activeTrace.metricKey
@@ -2327,6 +2361,24 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
         />
       )}
 
+      {activeRun?.ukeyBridgePrompt && onResolveUKeyBridge && (
+        <UKeyClientBridgeModal prompt={activeRun.ukeyBridgePrompt} onResolve={onResolveUKeyBridge} />
+      )}
+      {htmlOpen && activeEvidence?.populated_static_html && (
+        <div className="sz-modal-backdrop sz-modal-backdrop--high" role="dialog" aria-modal="true">
+          <div className="sz-modal sz-modal--wide">
+            <div className="sz-modal-header"><h3 className="sz-modal-title">{legalReportT('bridge.html')} · {activeEvidence.system_name}</h3></div>
+            <div className="sz-modal-body">
+              <pre className="sz-json-pre">{activeEvidence.populated_static_html}</pre>
+            </div>
+            <div className="sz-modal-footer">
+              <a className="sz-btn sz-btn-secondary" download={`${activeEvidence.evidence_id}.html`}
+                href={`data:text/html;charset=utf-8,${encodeURIComponent(activeEvidence.populated_static_html)}`}>{legalReportT('bridge.downloadHtml')}</a>
+              <button type="button" className="sz-btn sz-btn-primary" onClick={() => { setHtmlOpen(false) }}>{legalReportT('bridge.close')}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Step 2 Wide-Screen Independent Modal: Remote Browser Takeover (CAPTCHA / Credentials) */}
       {activeRun?.browserTakeoverPrompt &&
         onResolveBrowserTakeover &&

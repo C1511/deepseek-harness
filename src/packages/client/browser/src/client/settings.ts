@@ -69,12 +69,19 @@ export class SettingsController {
     this.disposed = () => { unsubscribe() }
   }
 
-  /** Current snapshot. */
+  /**
+   * Current snapshot.
+   * @returns The current browser settings form state.
+   */
   snapshot(): ConfigFormSnapshot<BrowserSettings> {
     return this.form.getSnapshot()
   }
 
-  /** Subscribe to snapshot replacements. */
+  /**
+   * Subscribe to snapshot replacements.
+   * @param listener - Called when form state changes.
+   * @returns A function that removes the listener.
+   */
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }

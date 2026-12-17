@@ -7,7 +7,10 @@
  * across those pages.
  */
 
-/** Read the exact CSRF cookie configured for this portal deployment. */
+/**
+ * Read the exact CSRF cookie configured for this portal deployment.
+ * @returns Decoded token or an empty string when absent.
+ */
 export function portalCsrfToken(): string {
   const cookieName = document.querySelector<HTMLMetaElement>('meta[name="dsh-portal-csrf-cookie"]')?.content || 'dsh_csrf'
   for (const part of document.cookie.split(';')) {

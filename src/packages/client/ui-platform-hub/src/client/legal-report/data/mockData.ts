@@ -1,16 +1,25 @@
+import {
+  KPI_BBOXES,
+  offlineSnapshot,
+  populateStaticHtmlTemplate,
+  DEFAULT_LEGACY_STATIC_HTML_TEMPLATE,
+  LEGACY_CASE_DWR_STATIC_HTML_TEMPLATE,
+  LEGACY_PROPERTY_STATIC_HTML_TEMPLATE,
+} from '../utils/staticHtmlScreenshot.ts'
+export { KPI_BBOXES } from '../utils/staticHtmlScreenshot.ts'
 import { t as legalReportT } from '../locales/index.ts'
 import type {
   AuthChannelState,
   ContentBlock,
   DailyReportTask,
   EvidenceItem,
-  MetricBBox,
   ReportTemplate,
   ScheduleConfig,
   SkillExecution,
   SystemSkillConfig,
 } from '../types/report.ts'
 
+/** Built-in daily report templates. */
 export const REPORT_TEMPLATES: [ReportTemplate, ...ReportTemplate[]] = [
   {
     id: 'tpl_fz_v2_1',
@@ -47,12 +56,14 @@ export const REPORT_TEMPLATES: [ReportTemplate, ...ReportTemplate[]] = [
   },
 ]
 
+/** Default schedule and collection policy. */
 export const INITIAL_SCHEDULE_CONFIG: ScheduleConfig = {
   template_id: 'tpl_fz_v2_1',
   fault_tolerance: 'GENERATE_DRAFT_WITH_RED_MARK',
   max_concurrency: 4,
 }
 
+/** Initial demonstration sign-in state. */
 export const INITIAL_AUTH_CHANNEL: AuthChannelState = {
   connected: true,
   last_sync_at: '2026-12-09 07:55:18',
@@ -60,14 +71,29 @@ export const INITIAL_AUTH_CHANNEL: AuthChannelState = {
   token_valid_until: '2026-12-09 20:00:00',
 }
 
+const legacy: SystemSkillConfig = {
+  skill_id: 'skill_sys_10', system_name: legalReportT('bridge.name'), system_type: 'IE_UKEY',
+  execution_order: 10, execution_mode: 'AUTO', enabled: true, health: 'READY',
+  target_url: 'http://sys10.legacy-ie.intranet.fz.gov/legacy-ie/case-supervision.jsp',
+  client_request_url: 'http://sys10.legacy-ie.intranet.fz.gov/legacy-ie/dwr/call/plaincall/TjDwrJS.tj_zfbaypdq_jcj.dwr',
+  client_request_method: 'POST', menu_path: legalReportT('bridge.menu'),
+  intercept_api: '/legacy-ie/dwr/call/plaincall/TjDwrJS.tj_zfbaypdq_jcj.dwr',
+  wait_selector: 'table', wait_delay_ms: 0,
+  static_html_template: LEGACY_CASE_DWR_STATIC_HTML_TEMPLATE,
+  metrics: [legalReportT('bridge.alarm'), legalReportT('bridge.admin'), legalReportT('bridge.criminal')],
+  last_run_text: '—', last_duration_s: 0, description: legalReportT('bridge.description'),
+}
+
+/** Built-in report systems and default acquisition rules. */
 export const INITIAL_SYSTEM_SKILLS: SystemSkillConfig[] = [
   {
     skill_id: 'skill_sys_01',
     system_name: '系统1',
+    execution_order: 1,
     system_type: 'NORMAL',
     enabled: true,
     health: 'READY',
-    target_url: 'https://intranet.fz.gov/sys01/case/daily-overview',
+    target_url: 'https://sys01.case.intranet.fz.gov/sys01/case/daily-overview',
     menu_path: '执法总览 / 每日警情与受立案统计',
     intercept_api: '/api/v2/sys01/daily-case-summary',
     wait_selector: '.ant-table-tbody tr:first-child',
@@ -80,10 +106,11 @@ export const INITIAL_SYSTEM_SKILLS: SystemSkillConfig[] = [
   {
     skill_id: 'skill_sys_02',
     system_name: '系统2',
+    execution_order: 2,
     system_type: 'NORMAL',
     enabled: true,
     health: 'READY',
-    target_url: 'https://intranet.fz.gov/sys02/dispatch/supervision',
+    target_url: 'https://sys02.dispatch.intranet.fz.gov/sys02/dispatch/supervision',
     menu_path: '接处警监督 / 处警时效与规范率看板',
     intercept_api: '/api/v1/sys02/dispatch-kpi',
     wait_selector: '#dispatch-summary-grid',
@@ -96,15 +123,17 @@ export const INITIAL_SYSTEM_SKILLS: SystemSkillConfig[] = [
   {
     skill_id: 'skill_sys_03',
     system_name: '系统3',
+    execution_order: 3,
     system_type: 'API_KEY',
     api_key: 'fz-key-sys03-9a8f4c2e10b7',
     enabled: true,
     health: 'ERROR',
-    target_url: 'https://intranet.fz.gov/sys03/property/ledger-audit',
+    target_url: 'https://sys03.property.intranet.fz.gov/sys03/property/ledger-audit',
     menu_path: '财物监管 / 涉案财物出入库台账',
     intercept_api: '/api/v1/sys03/property-daily-stat',
     wait_selector: '.ledger-summary-table',
     wait_delay_ms: 1500,
+    static_html_template: LEGACY_PROPERTY_STATIC_HTML_TEMPLATE,
     metrics: ['入库财物批次', '账实一致率', '超期未处置预警'],
     last_run_text: '昨日 08:04（超时）',
     last_duration_s: 15.0,
@@ -113,10 +142,11 @@ export const INITIAL_SYSTEM_SKILLS: SystemSkillConfig[] = [
   {
     skill_id: 'skill_sys_04',
     system_name: '系统4',
+    execution_order: 4,
     system_type: 'CAPTCHA_LOGIN',
     enabled: true,
     health: 'READY',
-    target_url: 'https://intranet.fz.gov/sys04/center/entry-monitor',
+    target_url: 'https://sys04.center.intranet.fz.gov/sys04/center/entry-monitor',
     menu_path: '办案区运行 / 入区登记与安全监管',
     intercept_api: '/api/v2/sys04/center-metrics',
     wait_selector: '.center-kpi-panel',
@@ -129,10 +159,11 @@ export const INITIAL_SYSTEM_SKILLS: SystemSkillConfig[] = [
   {
     skill_id: 'skill_sys_05',
     system_name: '系统5',
+    execution_order: 5,
     system_type: 'NORMAL',
     enabled: true,
     health: 'READY',
-    target_url: 'https://intranet.fz.gov/sys05/filing/inspection',
+    target_url: 'https://sys05.filing.intranet.fz.gov/sys05/filing/inspection',
     menu_path: '受立案巡查 / 异常警情核查台账',
     intercept_api: '/api/v1/sys05/filing-audit',
     wait_selector: '.filing-audit-table',
@@ -145,10 +176,11 @@ export const INITIAL_SYSTEM_SKILLS: SystemSkillConfig[] = [
   {
     skill_id: 'skill_sys_06',
     system_name: '系统6',
+    execution_order: 6,
     system_type: 'NORMAL',
     enabled: true,
     health: 'READY',
-    target_url: 'https://intranet.fz.gov/sys06/review/quality-daily',
+    target_url: 'https://sys06.review.intranet.fz.gov/sys06/review/quality-daily',
     menu_path: '质量考评 / 每日案卷评查工作台',
     intercept_api: '/api/v2/sys06/case-review-stat',
     wait_selector: '#review-score-table',
@@ -161,11 +193,12 @@ export const INITIAL_SYSTEM_SKILLS: SystemSkillConfig[] = [
   {
     skill_id: 'skill_sys_07',
     system_name: '系统7',
+    execution_order: 7,
     system_type: 'API_KEY',
     api_key: 'fz-key-sys07-3d7b9e6a55f1',
     enabled: true,
     health: 'READY',
-    target_url: 'https://intranet.fz.gov/sys07/media/bind-check',
+    target_url: 'https://sys07.media.intranet.fz.gov/sys07/media/bind-check',
     menu_path: '视音频监管 / 现场执法音视频关联率',
     intercept_api: '/api/v1/sys07/media-association',
     wait_selector: '.media-stat-cards',
@@ -178,10 +211,11 @@ export const INITIAL_SYSTEM_SKILLS: SystemSkillConfig[] = [
   {
     skill_id: 'skill_sys_08',
     system_name: '系统8',
+    execution_order: 8,
     system_type: 'NORMAL',
     enabled: true,
     health: 'READY',
-    target_url: 'https://intranet.fz.gov/sys08/legal/audit-review',
+    target_url: 'https://sys08.legal.intranet.fz.gov/sys08/legal/audit-review',
     menu_path: '法制审核 / 审核签批与复议应诉统计',
     intercept_api: '/api/v2/sys08/legal-review-daily',
     wait_selector: '.legal-review-grid',
@@ -194,10 +228,11 @@ export const INITIAL_SYSTEM_SKILLS: SystemSkillConfig[] = [
   {
     skill_id: 'skill_sys_09',
     system_name: '系统9',
+    execution_order: 9,
     system_type: 'NORMAL',
     enabled: false,
     health: 'READY',
-    target_url: 'https://intranet.fz.gov/sys09/supervision/directive',
+    target_url: 'https://sys09.directive.intranet.fz.gov/sys09/supervision/directive',
     menu_path: '上级督办 / 专项通报与挂牌督办台账',
     intercept_api: '/api/v1/sys09/directive-list',
     wait_selector: '.directive-table',
@@ -207,16 +242,104 @@ export const INITIAL_SYSTEM_SKILLS: SystemSkillConfig[] = [
     last_duration_s: 3.4,
     description: '按需启用：采集上级法制部门下发的重点执法督办件与办结率。',
   },
+  legacy,
 ]
 
-/** Exact pixel bounding boxes aligned with SystemSnapshotCanvas (1440x900) */
-export const KPI_BBOXES: [MetricBBox, MetricBBox, MetricBBox, MetricBBox] = [
-  { x: 262, y: 204, w: 132, h: 40 },
-  { x: 559, y: 204, w: 132, h: 40 },
-  { x: 856, y: 204, w: 132, h: 40 },
-  { x: 1153, y: 204, w: 132, h: 40 },
-]
+/** Build an ordered 4-site test configuration pointing at independent mock intranet origins.
+ * @param host - Test server IP or hostname hosting mock ports 18101..18104.
+ * @returns Pre-configured ordered skills covering browser capture, login takeover, and IE/UKey static-HTML screenshot generation.
+ */
+export function createTestEnvSitePreset(host = '192.168.10.4'): SystemSkillConfig[] {
+  const cleanHost = host.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || '192.168.10.4'
+  return [
+    {
+      skill_id: 'skill_sys_01',
+      system_name: '站点1 · 警情与受立案总览系统',
+      execution_order: 1,
+      system_type: 'NORMAL',
+      execution_mode: 'REAL',
+      enabled: true,
+      health: 'READY',
+      target_url: `http://${cleanHost}:18101/case/daily-overview?date={date}`,
+      menu_path: '执法总览 / 每日警情与受立案统计',
+      intercept_api: '/api/v2/sys01/daily-case-summary',
+      wait_selector: '#case-ready',
+      wait_delay_ms: 500,
+      metrics: ['接报警情数', '受理行政案件', '立案刑事案件', '有效警情转化率'],
+      last_run_text: '待实测',
+      last_duration_s: 0,
+      description: '顺序 #1：通过服务端 dsh-client-browser 直接打开网页、提取指标并截取真实网页 PNG。',
+    },
+    {
+      skill_id: 'skill_sys_04',
+      system_name: '站点2 · 执法办案中心监管系统（账密登录）',
+      execution_order: 2,
+      system_type: 'CAPTCHA_LOGIN',
+      execution_mode: 'REAL',
+      enabled: true,
+      health: 'READY',
+      target_url: `http://${cleanHost}:18102/center/monitor?date={date}`,
+      menu_path: '办案区运行 / 入区登记与安全监管',
+      intercept_api: '/api/v2/sys04/center-metrics',
+      wait_selector: '#center-ready',
+      wait_delay_ms: 500,
+      metrics: ['入区嫌疑人数', '同步录音录像率', '超期滞留预警'],
+      last_run_text: '待实测',
+      last_duration_s: 0,
+      description: '顺序 #2：需账号密码与验证码登录，通过 dsh-client-browser 实时人工接管登录后自动截图取数。',
+    },
+    {
+      skill_id: 'skill_sys_03',
+      system_name: '站点3 · 涉案财物老系统（IE/U盾 · JSON接口）',
+      execution_order: 3,
+      system_type: 'IE_UKEY',
+      execution_mode: 'REAL',
+      enabled: true,
+      health: 'READY',
+      target_url: `http://${cleanHost}:18103/property/ledger.jsp?date={date}`,
+      client_request_url: `http://${cleanHost}:18103/api/property/daily-stat?date={date}`,
+      client_request_method: 'GET',
+      menu_path: '财物监管 / 涉案财物出入库台账',
+      intercept_api: '/api/property/daily-stat',
+      wait_selector: 'table',
+      wait_delay_ms: 0,
+      static_html_template: LEGACY_PROPERTY_STATIC_HTML_TEMPLATE,
+      metrics: ['入库财物批次', '账实一致率', '超期未处置预警'],
+      last_run_text: '待实测',
+      last_duration_s: 0,
+      description: '顺序 #3：老旧 IE/U盾系统，用户浏览器端直取 JSON 接口并填充预置涉案财物静态 HTML 生成截图。',
+    },
+    {
+      skill_id: 'skill_sys_10',
+      system_name: '站点4 · 全量案件服务监管老系统（IE/U盾 · DWR）',
+      execution_order: 4,
+      system_type: 'IE_UKEY',
+      execution_mode: 'REAL',
+      enabled: true,
+      health: 'READY',
+      target_url: `http://${cleanHost}:18104/WLZFBA/tongji/tj_zfbaypdd`,
+      client_request_url: `http://${cleanHost}:18104/WLZFBA/dwr/call/plaincall/TjDwrJS.tj_zfbaypdq_jcj.dwr`,
+      client_request_method: 'POST',
+      client_request_headers: '{"Content-Type":"text/plain; charset=utf-8"}',
+      client_request_body: 'callCount=1\nc0-scriptName=TjDwrJS\nc0-methodName=tj_zfbaypdq_jcj\nc0-e3=string:{startDate}\nc0-e4=string:{endDate}',
+      menu_path: legalReportT('bridge.menu'),
+      intercept_api: '/WLZFBA/dwr/call/plaincall/TjDwrJS.tj_zfbaypdq_jcj.dwr',
+      wait_selector: 'table',
+      wait_delay_ms: 0,
+      static_html_template: LEGACY_CASE_DWR_STATIC_HTML_TEMPLATE,
+      metrics: [legalReportT('bridge.alarm'), legalReportT('bridge.admin'), legalReportT('bridge.criminal')],
+      last_run_text: '待实测',
+      last_duration_s: 0,
+      description: '顺序 #4：老旧 IE/U盾 DWR 系统，模拟 U 盾会话校验，用户端获取 HTML 表格后填充预置静态页生成截图。',
+    },
+  ]
+}
 
+/** Build deterministic sample pages.
+ * @param dateStr - Report date.
+ * @param opts - Optional omissions, edits and value offsets.
+ * @returns Sample evidence, including the populated legacy page.
+ */
 export function buildEvidencesForDate(
   dateStr: string,
   opts?: { omitSys3?: boolean; editedMetric?: boolean; seedShift?: number },
@@ -896,9 +1019,27 @@ export function buildEvidencesForDate(
     },
   })
 
+  const source = list[0]
+  const metrics = source.metrics.slice(0, 3).map((m, i) => ({
+    ...m, label: legacy.metrics[i] ?? m.label, current_value: m.extracted_value, is_manually_edited: false, edited_at: undefined,
+  }))
+  const snapshot: EvidenceItem = {
+    ...source, evidence_id: `ev_${dateCompact}_sys10_001`, skill_id: legacy.skill_id,
+    system_name: legacy.system_name, menu_path: legacy.menu_path, page_label: legacy.menu_path,
+    target_url: legacy.target_url, metrics, collection_mode: 'DEMO', screenshot_source: 'STATIC_HTML',
+    table_columns: [metrics[0]?.label ?? '', metrics[1]?.label ?? '', metrics[2]?.label ?? '', source.table_columns[3]],
+  }
+  snapshot.populated_static_html = populateStaticHtmlTemplate(DEFAULT_LEGACY_STATIC_HTML_TEMPLATE, { ...snapshot, stat_date: dateStr })
+  snapshot.screenshot_data_url = offlineSnapshot(snapshot.populated_static_html, metrics).dataUrl
+  list.push(snapshot)
   return list
 }
 
+/** Build sample report paragraphs.
+ * @param dateStr - Report date.
+ * @param opts - Systems omitted in the example.
+ * @returns Blocks with matching evidence references.
+ */
 export function buildContentBlocksForDate(
   dateStr: string,
   opts?: { omitSys3?: boolean; omitSys4?: boolean },
@@ -965,6 +1106,10 @@ export function buildContentBlocksForDate(
       type: 'h2',
       text: '二、执法办案管理中心与涉案财物闭环管理情况',
     },
+    {
+      id: `blk_${dc}_sys10`, type: 'paragraph',
+      text: `${legacy.system_name}（${legalReportT('bridge.demo')}），${legacy.metrics[0]} {{ev_${dc}_sys10_001:total_alarm}}，${legacy.metrics[1]} {{ev_${dc}_sys10_001:admin_accepted}}，${legacy.metrics[2]} {{ev_${dc}_sys10_001:criminal_filed}}。`,
+    },
     sys4Paragraph,
     sys3Paragraph,
     {
@@ -995,12 +1140,18 @@ export function buildContentBlocksForDate(
   ]
 }
 
+/** Build example collection logs.
+ * @param dateStr - Report date.
+ * @param evidences - Captured example pages.
+ * @param mode - Scenario for execution status.
+ * @returns Execution records for enabled rules.
+ */
 export function buildExecutionsForEvidences(
   dateStr: string,
   evidences: EvidenceItem[],
   mode: 'COMPLETED' | 'PARTIAL_SYS3_FAIL' | 'COLLECTING' | 'FAILED',
 ): SkillExecution[] {
-  const activeSkills = INITIAL_SYSTEM_SKILLS.slice(0, 8)
+  const activeSkills = INITIAL_SYSTEM_SKILLS.filter(skill => skill.enabled)
   return activeSkills.map((sk, idx) => {
     const ev = evidences.find(e => e.skill_id === sk.skill_id)
     if (mode === 'FAILED') {
@@ -1074,6 +1225,9 @@ export function buildExecutionsForEvidences(
   })
 }
 
+/** Seed the workbench on first use.
+ * @returns Example reports for each supported state.
+ */
 export function createInitialReports(): DailyReportTask[] {
   const ev09 = buildEvidencesForDate('2026-12-09', { editedMetric: true, seedShift: 0 })
   const ev08 = buildEvidencesForDate('2026-12-08', { omitSys3: true, seedShift: -1 })

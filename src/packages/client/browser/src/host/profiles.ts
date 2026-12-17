@@ -37,8 +37,19 @@ export interface ProfileOptions {
  */
 const FALLBACK_KEY = 'dsh-browser-default-profile'
 
-/** Resolve and create per-owner profile directories. */
-export function createProfiles(options: ProfileOptions) {
+interface ProfileDirectories {
+  root: string
+  directoryFor(owner: ProfileOwner): string
+  clear(agentId: string): Promise<void>
+  clearAll(): Promise<void>
+}
+
+/**
+ * Resolve and create per-owner profile directories.
+ * @param options - Profile persistence and root directory settings.
+ * @returns Directory lookup and cleanup operations for this Host.
+ */
+export function createProfiles(options: ProfileOptions): ProfileDirectories {
   const root = options.root ?? defaultRoot(options.persistent)
   /** Directories handed out, so a clear affects exactly what this Host created. */
   const issued = new Map<string, Set<string>>()

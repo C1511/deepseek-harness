@@ -18,6 +18,9 @@ import type { DailyReportTask, EvidenceMetric } from '../types/report.ts'
  * Resolves all inline trace tokens ({{evidence_id:metric_key}} and {{failed:...}})
  * into pure plain text so the exported Word file is completely free of highlight styling
  * and internal audit metadata.
+ * @param text - Report block containing trace tokens.
+ * @param report - Evidence and edited metric values.
+ * @returns The resolved text for Word.
  */
 export function resolveBlockToPlainText(
   text: string,
@@ -41,6 +44,11 @@ export function resolveBlockToPlainText(
     })
 }
 
+/**
+ * Download the resolved report as a Word document.
+ * @param report - Daily report to export.
+ * @returns Resolves once the download starts.
+ */
 export async function exportCleanReportDocx(report: DailyReportTask): Promise<void> {
   const children: (Paragraph | Table)[] = []
 

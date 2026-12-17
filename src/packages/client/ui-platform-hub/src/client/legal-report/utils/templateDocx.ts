@@ -285,6 +285,9 @@ function classifyLinesToTemplate(
 /**
  * Parses an uploaded .docx (or fallback .txt / .md) template file entirely offline
  * into a structured ReportTemplate without any description/summary field.
+ * @param file - Uploaded template document.
+ * @param customName - Optional display name.
+ * @returns The parsed report template.
  */
 export async function parseUploadedTemplateFile(
   file: File,

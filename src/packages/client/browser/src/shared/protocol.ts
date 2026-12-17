@@ -11,8 +11,11 @@ export const PROTOCOL_VERSION = 1
 
 /** Exact HTTP routes the Host owns below the API channel. */
 export const ROUTE_STATUS = '/api/dsh-browser/status'
+/** List and manage open tabs. */
 export const ROUTE_VIEWS = '/api/dsh-browser/views'
+/** Manage stored browser profiles. */
 export const ROUTE_PROFILE = '/api/dsh-browser/profile'
+/** WebSocket endpoint for screencast and input. */
 export const WS_PATH = '/api/dsh-browser/ws'
 
 /** Who is driving the browser right now. */
@@ -103,9 +106,14 @@ export type ServerFrame =
 
 /** Binary frame layout: [0x01][frameId uint32 BE][JPEG bytes]. */
 export const FRAME_MAGIC = 0x01
+/** Bytes preceding each JPEG payload. */
 export const FRAME_HEADER_BYTES = 5
 
-/** Whether an HTTP(S) address is one this plugin is willing to open. */
+/**
+ * Whether an HTTP(S) address is one this plugin is willing to open.
+ * @param value - Candidate navigation URL.
+ * @returns Whether navigation is allowed.
+ */
 export function isAllowedAddress(value: string): boolean {
   let url: URL
   try {
@@ -118,7 +126,11 @@ export function isAllowedAddress(value: string): boolean {
   return url.hostname !== ''
 }
 
-/** Normalize address-bar input into an absolute HTTP(S) URL, or `undefined` when it cannot be one. */
+/**
+ * Normalize address-bar input into an absolute HTTP(S) URL, or `undefined` when it cannot be one.
+ * @param input - Address bar text.
+ * @returns The normalized URL when valid.
+ */
 export function normalizeAddress(input: string): string | undefined {
   const trimmed = input.trim()
   if (trimmed === '') return undefined

@@ -1,5 +1,6 @@
 /** Shortcut reference copy; only implemented operations appear in the catalog. */
 const isGov = process.env.DSH_CLIENT_BUILD_PROFILE === 'gov'
+/** Chinese keyboard shortcut labels. */
 export const zh = {
   'edit-label': '修改{command}快捷键',
   record: '按下快捷键', 'record-help': '松开组合键即保存。Tab 切换操作，Esc 退出录键。',

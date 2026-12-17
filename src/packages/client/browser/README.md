@@ -11,6 +11,14 @@ English | [中文](README.zh.md)
 
 A real Chromium beside each conversation. The Agent receives `browser_*` tools; the user watches the same page in the right Sidebar and can take control for sign-in, captcha, or another manual step. Input is sent directly to Chromium over the authenticated Connection WebSocket, not through the model.
 
+## Legal report evidence
+
+The legal report workbench uses a dedicated 1440 × 900 Chromium session. Take control to sign in and return control to capture the page. Each captured metric links to its rectangle on the image.
+
+For a local USB key, download the browser extension in report settings, unpack it and load it in the browser that holds the authenticated session. Approve only trusted workbench and endpoint addresses. `browser_client_fetch` requires an open workbench with a connected extension. A standalone IE session cannot be shared with Chromium. Paste the interface response into the workbench for manual entry in that case.
+
+`browser_render_static_screenshot` renders populated HTML offline and saves a PNG in the Session working directory. Use `data-metric-key` on each value to return its pixel bounds. Without Host Chromium the workbench can still draw a local summary of the returned data.
+
 ## Upstream
 
 This package is a source port of [`@noext34/dsh-browser` 0.4.3](https://github.com/Noext/dsh-browser), preserved under the MIT license in [`LICENSE`](LICENSE). The port uses the repository's Connection base-path handling, locale service, semantic theme tokens, build graph, and multi-user Chromium defaults. It also makes failed or idle-reclaimed sessions retryable, forwards `chromiumArgs` to the launcher, and delivers Agent takeover requests to new and connected viewers.

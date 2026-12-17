@@ -16,6 +16,8 @@ import {
 import type {
   BrowserTakeoverDecision,
   BrowserTakeoverPrompt,
+  UKeyBridgePrompt,
+  UKeyBridgeDecision,
   KeyAuthDecision,
   KeyAuthPrompt,
 } from '../types/report.ts'
@@ -26,6 +28,7 @@ interface KeyRenewalModalProps {
   onMinimize: () => void
 }
 
+/** Prompt for a replacement API key or a skipped system. */
 export const KeyRenewalModal: React.FC<KeyRenewalModalProps> = ({
   prompt,
   onResolve,
@@ -202,7 +205,7 @@ interface RemoteBrowserTakeoverModalProps {
   onMinimize: () => void
 }
 
-export const RemoteBrowserTakeoverModal: React.FC<
+const SimulatedTakeoverModal: React.FC<
   RemoteBrowserTakeoverModalProps
 > = ({ prompt, onResolve, onMinimize }) => {
   const [username, setUsername] = useState('')
@@ -557,3 +560,144 @@ export const RemoteBrowserTakeoverModal: React.FC<
     </div>
   )
 }
+
+/** Prompt for a local certificate session or an explicitly labelled manual response. */
+export const UKeyClientBridgeModal: React.FC<{
+  prompt: UKeyBridgePrompt
+  onResolve: (decision: UKeyBridgeDecision) => void
+}> = ({ prompt, onResolve }) => {
+  const [raw, setRaw] = useState('')
+  return <div className="sz-modal-backdrop sz-modal-backdrop--high" role="dialog" aria-modal="true">
+    <div className="sz-modal sz-modal--lg">
+      <div className="sz-modal-header"><h3 className="sz-modal-title">{prompt.systemName} · {legalReportT('bridge.ext')}</h3></div>
+      <div className="sz-modal-body">
+        <div role="alert" className="sz-alert-danger">{prompt.errorMsg}</div>
+        <code className="sz-bridge-url">{prompt.requestUrl}</code>
+        <p>{legalReportT('bridge.instructions')}</p>
+        <div className="sz-bridge-actions">
+          <a href={prompt.extensionDownloadUrl} download>{legalReportT('bridge.zip')}</a>
+          <a href={prompt.legacyExtensionDownloadUrl} download>{legalReportT('bridge.oldZip')}</a>
+        </div>
+        <p>{legalReportT('bridge.login')}</p><p>{legalReportT('bridge.retryStep')}</p>
+        <details>
+          <summary>{legalReportT('bridge.paste')}</summary>
+          <textarea className="sz-textarea" rows={7} placeholder={legalReportT('bridge.pasteHint')}
+            value={raw} onChange={(e) => { setRaw(e.target.value) }} />
+          <button type="button" className="sz-btn sz-btn-secondary" disabled={!raw.trim()}
+            onClick={() => { onResolve({ action: 'manual_json', rawPayload: raw }) }}>{legalReportT('bridge.submit')}</button>
+        </details>
+      </div>
+      <div className="sz-modal-footer">
+        <button type="button" className="sz-btn sz-btn-secondary" onClick={() => { onResolve({ action: 'skip' }) }}>{legalReportT('bridge.skip')}</button>
+        <button type="button" className="sz-btn sz-btn-secondary" onClick={() => { onResolve({ action: 'use_demo' }) }}>{legalReportT('bridge.useDemo')}</button>
+        <button type="button" className="sz-btn sz-btn-primary" onClick={() => { onResolve({ action: 'retry' }) }}>{legalReportT('bridge.retry')}</button>
+      </div>
+    </div>
+  </div>
+}
+
+function modifiers(event: React.MouseEvent | React.KeyboardEvent) {
+  return Number(event.altKey) + Number(event.ctrlKey) * 2 + Number(event.metaKey) * 4 + Number(event.shiftKey) * 8
+}
+
+const virtualKeys: Record<string, number> = {
+  Backspace: 8, Tab: 9, Enter: 13, Shift: 16, Control: 17, Alt: 18, Escape: 27, PageUp: 33, PageDown: 34,
+  End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Insert: 45, Delete: 46,
+}
+
+function LiveTakeover({ prompt, onResolve }: RemoteBrowserTakeoverModalProps) {
+  const canvas = React.useRef<HTMLCanvasElement>(null)
+  const socket = React.useRef<WebSocket | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [state, setState] = useState<'pending' | 'ready' | 'error'>('pending')
+  const [address, setAddress] = useState(prompt.targetUrl)
+  const send = (frame: object) => {
+    const ws = socket.current
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame))
+  }
+  useEffect(() => {
+    const endpoint = new URL('api/dsh-browser/ws', document.baseURI)
+    endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
+    if (!prompt.liveBrowserAgentId) return
+    endpoint.searchParams.set('agentId', prompt.liveBrowserAgentId)
+    setState('pending')
+    const ws = new WebSocket(endpoint)
+    socket.current = ws
+    ws.binaryType = 'arraybuffer'
+    ws.onopen = () => {
+      send({ t: 'hello', proto: 1 })
+      send({ t: 'control', action: 'take' })
+    }
+    ws.onerror = ws.onclose = () => { setState('error') }
+    ws.onmessage = async (event: MessageEvent<string | ArrayBuffer>) => {
+      if (typeof event.data === 'string') {
+        const frame = JSON.parse(event.data) as { t: string; url?: string }
+        if (frame.t === 'nav' && frame.url) setAddress(frame.url)
+        if (frame.t === 'error') setState('error')
+        return
+      }
+      const bytes = new DataView(event.data)
+      if (bytes.byteLength <= 5 || bytes.getUint8(0) !== 1) return
+      try {
+        const bitmap = await createImageBitmap(new Blob([event.data.slice(5)], { type: 'image/jpeg' }))
+        if (socket.current === ws) {
+          canvas.current?.getContext('2d')?.drawImage(bitmap, 0, 0, 1440, 900)
+          setState('ready')
+        }
+        bitmap.close()
+      } catch {
+        if (socket.current === ws) setState('error')
+      } finally {
+        if (socket.current === ws) send({ t: 'ack', frameId: bytes.getUint32(1) })
+      }
+    }
+    return () => {
+      ws.onmessage = ws.onopen = ws.onerror = ws.onclose = null
+      send({ t: 'control', action: 'release' })
+      socket.current = null
+      ws.close()
+    }
+  }, [attempt, prompt.liveBrowserAgentId])
+  const point = (e: React.MouseEvent) => {
+    const box = e.currentTarget.getBoundingClientRect()
+    return { x: Math.round((e.clientX - box.left) * 1440 / box.width), y: Math.round((e.clientY - box.top) * 900 / box.height) }
+  }
+  const mouse = (e: React.MouseEvent, type: string) => {
+    if (type === 'down') canvas.current?.focus()
+    send({ t: 'mouse', type, ...point(e), button: e.button, clickCount: e.detail, modifiers: modifiers(e) })
+  }
+  const key = (e: React.KeyboardEvent, type: string) => {
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyV') return
+    e.preventDefault()
+    send({ t: 'key', type, key: e.key, code: e.code,
+      vk: virtualKeys[e.key] ?? (e.key.length === 1 ? e.key.toUpperCase().charCodeAt(0) : 0), modifiers: modifiers(e),
+      text: type === 'down' && e.key.length === 1 && !e.ctrlKey && !e.metaKey ? e.key : undefined })
+  }
+  return <div className="sz-modal-backdrop sz-modal-backdrop--high" role="dialog" aria-modal="true">
+    <div className="sz-modal sz-modal--wide">
+      <div className="sz-modal-header">
+        <h3 className="sz-modal-title">{prompt.systemName} · {legalReportT('bridge.loginTitle')}</h3>
+        <code className="sz-truncate">{address}</code>
+      </div>
+      <div className="sz-modal-body">
+        {state === 'pending' && legalReportT('bridge.checking')}
+        {state === 'error' && <div role="alert">{legalReportT('bridge.mirrorError')}
+          <button type="button" className="sz-btn sz-btn-secondary" onClick={() => { setAttempt(n => n + 1) }}>{legalReportT('bridge.reconnect')}</button>
+        </div>}
+        <canvas ref={canvas} tabIndex={0} width={1440} height={900} className="sz-bridge-mirror" aria-label={legalReportT('bridge.loginTitle')}
+          onMouseDown={(e) => { mouse(e, 'down') }} onMouseUp={(e) => { mouse(e, 'up') }} onMouseMove={(e) => { mouse(e, 'move') }}
+          onContextMenu={(e) => { e.preventDefault() }} onWheel={(e) => { send({ t: 'wheel', ...point(e), dx: e.deltaX, dy: e.deltaY }) }}
+          onKeyDown={(e) => { key(e, 'down') }} onKeyUp={(e) => { key(e, 'up') }}
+          onPaste={(e) => { e.preventDefault(); send({ t: 'text', text: e.clipboardData.getData('text/plain') }) }} />
+      </div>
+      <div className="sz-modal-footer">
+        <button type="button" className="sz-btn sz-btn-secondary" onClick={() => { onResolve({ action: 'skip' }) }}>{legalReportT('bridge.skip')}</button>
+        <button type="button" disabled={state !== 'ready'} className="sz-btn sz-btn-primary" onClick={() => { onResolve({ action: 'complete_login' }) }}>{legalReportT('bridge.done')}</button>
+      </div>
+    </div>
+  </div>
+}
+
+/** Interactive login surface for real and demo collection rules. */
+export const RemoteBrowserTakeoverModal: React.FC<RemoteBrowserTakeoverModalProps> = props =>
+  props.prompt.liveBrowserAgentId ? <LiveTakeover {...props} /> : <SimulatedTakeoverModal {...props} />
