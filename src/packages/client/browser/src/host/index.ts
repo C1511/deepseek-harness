@@ -16,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-attachment'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
-import { FRAME_HEADER_BYTES, FRAME_MAGIC, ROUTE_PROFILE, ROUTE_STATUS, ROUTE_VIEWS, WS_PATH, normalizeAddress, type ClientFrame, type ServerFrame, type StatusPayload } from '../shared/protocol.ts'
+import { ROUTE_PROFILE, ROUTE_STATUS, ROUTE_VIEWS, WS_PATH, encodeScreencastFrame, normalizeAddress, type ClientFrame, type ServerFrame, type StatusPayload } from '../shared/protocol.ts'
 import { discoverExecutable, LaunchError } from './launcher.ts'
 import { registerTools } from './tools.ts'
 import { BrowserSession } from './session.ts'
@@ -112,6 +112,7 @@ export function apply(ctx: Context, config: Config): void {
   }).catch((error: unknown) => { log.warn('could not adopt browsers left by a previous Host', error) })
   const entries = new Map<string, Entry>()
   const viewers = new Map<string, Set<WebSocket>>()
+  const viewerProtocols = new WeakMap<WebSocket, number>()
 
   const statusFor = (agentId: string): StatusPayload | undefined => {
     const entry = entries.get(agentId)
@@ -173,11 +174,18 @@ export function apply(ctx: Context, config: Config): void {
             view.ackFrame(frame.frameId)
             return
           }
-          const header = Buffer.alloc(FRAME_HEADER_BYTES)
-          header.writeUInt8(FRAME_MAGIC, 0)
-          header.writeUInt32BE(frame.frameId >>> 0, 1)
-          const payload = Buffer.concat([header, frame.jpeg])
-          for (const socket of sockets) if (socket.readyState === 1) socket.send(payload, { binary: true })
+          const current = encodeScreencastFrame(frame.frameId, frame.jpeg, frame.viewId)
+          const legacy = encodeScreencastFrame(frame.frameId, frame.jpeg)
+          let delivered = false
+          for (const socket of sockets) {
+            if (socket.readyState !== 1 || socket.bufferedAmount > 4 * 1024 * 1024) continue
+            const payload = (viewerProtocols.get(socket) ?? 1) >= 2 ? current : legacy
+            socket.send(payload, { binary: true })
+            delivered = true
+          }
+          // A slow or frozen viewer must not stall every future frame or grow
+          // an unbounded Host-side send queue. It receives a later fresh frame.
+          if (!delivered) view.ackFrame(frame.frameId)
         },
         onViews(owner) {
           const snapshot = owner.snapshot()
@@ -353,6 +361,7 @@ export function apply(ctx: Context, config: Config): void {
         sockets = viewers.get(agentId) ?? new Set<WebSocket>()
         viewers.set(agentId, sockets)
         sockets.add(ws)
+        viewerProtocols.set(ws, 1)
         await session.attachViewer()
         if (ws.readyState !== 1) {
           sockets.delete(ws)
@@ -372,7 +381,7 @@ export function apply(ctx: Context, config: Config): void {
       const snapshot = session.snapshot()
       ws.send(JSON.stringify({
         t: 'ready',
-        proto: 1,
+        proto: 2,
         state: snapshot.lease.state,
         views: snapshot.views,
         activeViewId: snapshot.activeViewId,
@@ -419,7 +428,8 @@ export function apply(ctx: Context, config: Config): void {
       }
       switch (frame.t) {
         case 'hello':
-          if (frame.proto !== 1) ws.close(4400, 'protocol mismatch')
+          if (frame.proto !== 1 && frame.proto !== 2) ws.close(4400, 'protocol mismatch')
+          else viewerProtocols.set(ws, frame.proto)
           break
         case 'ack':
           view?.ackFrame(frame.frameId)

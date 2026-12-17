@@ -1,7 +1,7 @@
 /** Screencast ACK recovery and active-view streaming lifecycle. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CdpConnection, type CdpTransport } from '../src/host/cdp.ts'
-import { BrowserView, type ViewSink } from '../src/host/view.ts'
+import { BrowserView, SCREENCAST_ACK_TIMEOUT_MS, type ViewSink } from '../src/host/view.ts'
 import { BrowserSession, type SessionOptions } from '../src/host/session.ts'
 
 interface Call {
@@ -86,7 +86,10 @@ function sessionFixture() {
   return { connection, session }
 }
 
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 describe('BrowserView screencast recovery', () => {
   it('acknowledges a stale pending frame when a viewer reattaches', async () => {
@@ -115,6 +118,19 @@ describe('BrowserView screencast recovery', () => {
     await view.startStreaming()
     connection.emit('Page.screencastFrame', 'view-1', { data: Buffer.from('second').toString('base64'), sessionId: 9 })
     expect(view.ackFrame(9)).toBe(true)
+    await view.close()
+  })
+
+  it('acks an abandoned frame after the watchdog deadline', async () => {
+    vi.useFakeTimers()
+    const { connection, view } = viewFixture()
+    await view.start('about:blank')
+    await view.startStreaming()
+    connection.emit('Page.screencastFrame', 'view-1', { data: Buffer.from('stalled').toString('base64'), sessionId: 11 })
+
+    await vi.advanceTimersByTimeAsync(SCREENCAST_ACK_TIMEOUT_MS)
+    expect(connection.calls).toContainEqual({ method: 'Page.screencastFrameAck', params: { sessionId: 11 }, sessionId: 'view-1' })
+    expect(view.stats().acked).toBe(1)
     await view.close()
   })
 })
