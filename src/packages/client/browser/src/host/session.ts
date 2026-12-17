@@ -80,6 +80,10 @@ export class BrowserSession {
   private readonly onDispose: (() => void) | undefined
   private request: { reason: string; startedAt: number } | undefined
   private requestResolve: ((outcome: 'released' | 'cancelled') => void) | undefined
+  /** Page targets that existed before this session opened a tab; they stay out of the tab list. */
+  private readonly preexisting = new Set<string>()
+  /** Tab openings in flight, keyed by CDP target id. */
+  private readonly opening = new Map<string, Promise<BrowserView>>()
 
   constructor(options: SessionOptions, onDispose?: () => void) {
     this.options = options
@@ -278,9 +282,50 @@ export class BrowserSession {
     await this.ensureStarted(signal)
     const connection = this.connection
     if (connection === undefined) throw new Error('the browser connection is not open')
+    const { targetId } = await connection.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' })
+    const view = await this.openTarget(targetId)
+    try {
+      await view.navigate(url)
+    } catch (error) {
+      // The tab exists and is the active one; an address it cannot take leaves it empty.
+      await this.closeView(view.sessionId)
+      throw error
+    }
+    return view
+  }
+
+  /**
+   * Make one page target the active view.
+   *
+   * A tab created here and a tab the page opened itself both arrive here, and
+   * discovery can report the first kind before the command that created it
+   * answers. Opening is single-flight per target, so a second caller shares the
+   * first caller's view instead of attaching to the target twice.
+   * @param targetId - the CDP target to mirror from now on.
+   * @returns the view now mirroring that target.
+   */
+  private openTarget(targetId: string): Promise<BrowserView> {
+    const known = this.viewOf(targetId)
+    if (known !== undefined) return Promise.resolve(known)
+    const opening = this.opening.get(targetId)
+    if (opening !== undefined) return opening
+    const opened = this.attachTarget(targetId).finally(() => { this.opening.delete(targetId) })
+    this.opening.set(targetId, opened)
+    return opened
+  }
+
+  /**
+   * Attach to one page target and move the mirror to it.
+   *
+   * On failure nothing of the new tab is kept and the previous tab streams again.
+   * @param targetId - the CDP target to attach to.
+   * @returns the new active view.
+   */
+  private async attachTarget(targetId: string): Promise<BrowserView> {
+    const connection = this.connection
+    if (connection === undefined) throw new Error('the browser connection is not open')
     const previous = this.activeView
     const previousId = this.activeViewId
-    const { targetId } = await connection.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' })
     const { sessionId } = await connection.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })
     const view = new BrowserView({
       connection,
@@ -294,7 +339,10 @@ export class BrowserSession {
     this.views.set(sessionId, view)
     let previousStopped = false
     try {
-      await view.start(url)
+      await view.attach()
+      // Chromium paints only the tab in front, and a page may have opened this
+      // one in the background. It has to be there before it can stream.
+      await view.activate()
       if (previous !== undefined) {
         await previous.stopStreaming()
         previousStopped = true
@@ -312,6 +360,11 @@ export class BrowserSession {
     return view
   }
 
+  /** The view mirroring one CDP target, if there is one. */
+  private viewOf(targetId: string): BrowserView | undefined {
+    return [...this.views.values()].find((view) => view.targetId === targetId)
+  }
+
   /**
    * Make an existing tab the one viewers see.
    * @param viewId - the view's CDP session id.
@@ -322,6 +375,7 @@ export class BrowserSession {
     this.activeViewId = viewId
     if (previous !== undefined && previous.sessionId !== viewId) await previous.stopStreaming()
     const view = this.views.get(viewId)
+    if (view !== undefined) await view.activate()
     if (view !== undefined && this.viewers > 0) await view.startStreaming()
     this.options.sink.onViews(this)
   }
@@ -342,8 +396,11 @@ export class BrowserSession {
     if (wasActive) {
       const next = [...this.views.keys()].at(-1)
       this.activeViewId = next
-      const view2 = next === undefined ? undefined : this.views.get(next)
-      if (view2 !== undefined && this.viewers > 0) await view2.startStreaming()
+      const fallback = next === undefined ? undefined : this.views.get(next)
+      // Chromium picks its own tab to show when one closes; the fallback is
+      // brought to the front instead, or it would stream nothing.
+      if (fallback !== undefined) await fallback.activate()
+      if (fallback !== undefined && this.viewers > 0) await fallback.startStreaming()
     }
     this.options.sink.onViews(this)
   }
@@ -370,6 +427,8 @@ export class BrowserSession {
     this.views.clear()
     this.activeViewId = undefined
     this.starting = undefined
+    this.preexisting.clear()
+    this.opening.clear()
     // A failed start is retryable: clearing it lets the next call relaunch.
     this.options.sink.onViews(this)
   }
@@ -441,15 +500,10 @@ export class BrowserSession {
       // state so the next caller launches a fresh browser instead of sending
       // commands into a closed socket.
       connection.onClose((error) => { this.handleConnectionLost(error) })
-      connection.onEvent((event: CdpEvent) => {
-        if (event.method === 'Target.targetDestroyed') {
-          const targetId = event.params?.targetId
-          const view = [...this.views.values()].find((candidate) => candidate.targetId === targetId)
-          if (view !== undefined) void this.closeView(view.sessionId)
-        }
-      })
+      connection.onEvent((event: CdpEvent) => { this.handleTargetEvent(event) })
       this.state = 'ready'
       this.startIdleWatch()
+      await this.followTargets()
       // One tab per browser, created here so a recovered session is usable at
       // once. `attachViewer` reuses it, so this does not open a second one.
       await this.createView(this.options.initialUrl)
@@ -466,6 +520,45 @@ export class BrowserSession {
       await this.dispose('startup failed').catch(() => {})
       throw error
     }
+  }
+
+  /**
+   * Start following the tabs Chromium reports.
+   *
+   * Page targets that already exist are recorded and left alone: Chromium opens
+   * one empty tab at launch, and it is not part of the tab list.
+   */
+  private async followTargets(): Promise<void> {
+    const connection = this.connection
+    if (connection === undefined) throw new Error('the browser connection is not open')
+    const { targetInfos } = await connection.send<{ targetInfos?: { targetId: string; type: string }[] }>('Target.getTargets')
+    for (const info of targetInfos ?? []) {
+      if (info.type === 'page') this.preexisting.add(info.targetId)
+    }
+    await connection.send('Target.setDiscoverTargets', { discover: true })
+  }
+
+  /**
+   * Follow one target event.
+   *
+   * A tab the page opened becomes the active view, and a tab that is gone
+   * leaves the tab list. Only targets created after discovery began qualify.
+   */
+  private handleTargetEvent(event: CdpEvent): void {
+    const params = event.params ?? {}
+    const targetId = params.targetId
+    if (typeof targetId !== 'string') return
+    if (event.method === 'Target.targetDestroyed') {
+      this.preexisting.delete(targetId)
+      const view = this.viewOf(targetId)
+      if (view !== undefined) void this.closeView(view.sessionId)
+      return
+    }
+    const info = params.targetInfo as { type?: unknown } | undefined
+    if (event.method !== 'Target.targetCreated' || this.preexisting.has(targetId) || info?.type !== 'page') return
+    void this.openTarget(targetId).catch((error: unknown) => {
+      this.options.log.warn(`could not mirror tab ${targetId}`, error)
+    })
   }
 
   private viewSink(): ViewSink {

@@ -96,8 +96,14 @@ export class BrowserView {
   /** Viewport the target is emulated at. */
   get currentViewport(): { width: number; height: number } { return this.viewport }
 
-  /** Enable the domains and wire events. Safe to call once. */
-  async start(initialUrl: string): Promise<void> {
+  /**
+   * Enable the domains and wire events. Safe to call once.
+   *
+   * The page keeps the document it is loading or already shows. A navigation
+   * ordered by this session comes afterwards, once the identity and viewport
+   * overrides here are in force for it.
+   */
+  async attach(): Promise<void> {
     this.disposeEvents = this.options.connection.onEvent((event) => { this.handleEvent(event) })
     await this.send('Page.enable')
     await this.send('Runtime.enable')
@@ -110,7 +116,17 @@ export class BrowserView {
     await this.applyChromeIdentity()
     // Keep the mirror honest: emulate a desktop viewport, never a mobile one.
     await this.applyViewport(this.viewport, this.deviceScaleFactor)
-    await this.navigate(initialUrl)
+    // A tab the page opened may have committed, or finished loading, before
+    // `Page.enable` put its events on this session. Read the page instead of
+    // waiting for an event that is never coming. The read can land while a
+    // document is being replaced; the defaults then hold until a later event.
+    await this.readText(0)
+      .then((page) => {
+        this.title = page.title
+        this.url = page.url
+        this.loading = page.loading
+      })
+      .catch((error: unknown) => { this.log.debug('page state read failed', error) })
   }
 
   /**
@@ -308,27 +324,28 @@ export class BrowserView {
   /**
    * Read a bounded text snapshot of the page for the model.
    * @param maxChars - hard cap on returned length.
-   * @returns the page's visible text and title.
+   * @returns the page's visible text and title, and whether its document is still loading.
    */
-  async readText(maxChars: number): Promise<{ title: string; url: string; text: string; truncated: boolean }> {
+  async readText(maxChars: number): Promise<{ title: string; url: string; text: string; truncated: boolean; loading: boolean }> {
     const result = await this.send<{ result: { value?: unknown } }>('Runtime.evaluate', {
       expression: `(() => {
         const body = document.body
         const text = (body ? body.innerText : '') || ''
-        return { title: document.title, url: location.href, text }
+        return { title: document.title, url: location.href, text, loading: document.readyState !== 'complete' }
       })()`,
       returnByValue: true,
       awaitPromise: false,
     })
     const value = result.result?.value
-    if (typeof value !== 'object' || value === null) return { title: this.title, url: this.url, text: '', truncated: false }
-    const record = value as { title?: unknown; url?: unknown; text?: unknown }
+    if (typeof value !== 'object' || value === null) return { title: this.title, url: this.url, text: '', truncated: false, loading: this.loading }
+    const record = value as { title?: unknown; url?: unknown; text?: unknown; loading?: unknown }
     const text = typeof record.text === 'string' ? record.text.replace(/\n{3,}/g, '\n\n').trim() : ''
     return {
       title: typeof record.title === 'string' ? record.title : this.title,
       url: typeof record.url === 'string' ? record.url : this.url,
       text: text.length > maxChars ? text.slice(0, maxChars) : text,
       truncated: text.length > maxChars,
+      loading: record.loading === true,
     }
   }
 
@@ -673,6 +690,20 @@ export class BrowserView {
       this.log.debug('closeTarget failed', error)
     })
     this.options.sink.onClosed(this, 'closed by request')
+  }
+
+  /**
+   * Bring this tab to the front.
+   *
+   * Chromium paints only the tab in front, and the screencast is fed by those
+   * paints: a tab left in the background yields no frames however healthy the
+   * stream is.
+   */
+  async activate(): Promise<void> {
+    if (this.closed) return
+    await this.options.connection.send('Target.activateTarget', { targetId: this.targetId }).catch((error: unknown) => {
+      this.log.warn('activateTarget failed', error)
+    })
   }
 
   /** True after {@link close} or after the target disappeared. */
