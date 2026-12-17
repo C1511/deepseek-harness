@@ -15,6 +15,7 @@ import type { ClientFrame, ControlState, ServerFrame, ViewSummary } from '../sha
 import { bitmapSizeFor, modifiersOf, toPageDelta, toPagePoint, viewportFor } from '../shared/geometry.ts'
 import type {} from './locales.ts'
 import { createFrameQueue } from './frames.ts'
+import { BrowserTabs } from './tabs.tsx'
 
 /** Owner props supplied by the Keyed Slot framework. */
 export type BrowserBodyProps = PropsRuntime<'sidebar.right.pane.tab'>
@@ -81,6 +82,7 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
   const [address, setAddress] = useState('')
   const [title, setTitle] = useState('')
   const [views, setViews] = useState<readonly ViewSummary[]>([])
+  const [activeViewId, setActiveViewId] = useState<string | undefined>(undefined)
   const [control, setControl] = useState<ControlState>('idle')
   const [request, setRequest] = useState<{ reason: string } | undefined>(undefined)
   const [status, setStatus] = useState<Status>({ fps: 0, width: 1280, height: 800 })
@@ -189,10 +191,17 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
       socket.addEventListener('error', () => { socket.close() })
     }
 
+    // The frame filter is bound once per socket, so it reads a ref; the tab
+    // strip renders, so it reads state. Both always name the same tab.
+    const activate = (viewId: string | undefined): void => {
+      activeViewIdRef.current = viewId
+      setActiveViewId(viewId)
+    }
+
     const applyServerFrame = (frame: ServerFrame): void => {
       switch (frame.t) {
         case 'ready':
-          activeViewIdRef.current = frame.activeViewId
+          activate(frame.activeViewId)
           setControl(frame.state)
           setViews(frame.views)
           setRequest(frame.request)
@@ -206,10 +215,14 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
           queueMicrotask(() => { resizeRef.current() })
           break
         case 'views':
-          activeViewIdRef.current = frame.activeViewId
+          activate(frame.activeViewId)
           setViews(frame.views)
           break
         case 'nav':
+          if (frame.loading) {
+            const canvas = canvasRef.current
+            canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height)
+          }
           setAddress(frame.url)
           setTitle(frame.title)
           setLoading(frame.loading)
@@ -436,6 +449,15 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
           : <button type="button" className="dsh-browser-action" onClick={() => send({ t: 'control', action: 'take' })}>{t('control.take')}</button>}
       </div>
 
+      <BrowserTabs
+        views={views}
+        activeViewId={activeViewId}
+        t={t}
+        onSelect={(viewId) => { send({ t: 'view', action: 'select', viewId }) }}
+        onClose={(viewId) => { send({ t: 'view', action: 'close', viewId }) }}
+        onCreate={() => { send({ t: 'view', action: 'create' }) }}
+      />
+
       {request !== undefined && (
         <div className="dsh-browser-request" role="status">
           <strong>{t('request.title')}</strong>
@@ -475,7 +497,6 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
       <div className="dsh-browser-status">
         <span className="dsh-browser-status-title">{title || address}</span>
         <span>{status.fps > 0 ? t('status.fps', { count: status.fps }) : ''}{status.width}×{status.height}</span>
-        {views.length > 1 && <span>{t('status.tabs', { count: views.length })}</span>}
       </div>
     </div>
   )

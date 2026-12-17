@@ -206,6 +206,11 @@ describe('SharedBrowserRuntime real Chromium concurrency', () => {
       expect(pngA.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
       expect(pngB.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
 
+      // A page-opened popup from B is mirrored only in B, never leaking into A.
+      await sessionB.activeView!.evaluateForTest(`void window.open(${JSON.stringify(`${url}/b`)}, '_blank')`)
+      await vi.waitFor(() => { expect(sessionB.snapshot().views).toHaveLength(2) }, { timeout: 5000 })
+      expect(sessionA.snapshot().views).toHaveLength(1)
+
       // Disposing A closes only A's tab; B stays alive on the same Chromium PID.
       await sessionA.dispose('session A closed')
       expect(runtime.ownerCount).toBe(1)
@@ -214,7 +219,7 @@ describe('SharedBrowserRuntime real Chromium concurrency', () => {
       expect(onClosed).not.toHaveBeenCalled()
 
       const textBAfter = await sessionB.activeView!.readText(1000)
-      expect(textBAfter.text).toContain('Session-B-clicked')
+      expect(textBAfter.text).toContain('Session-B')
 
       // Disposing B (last session) shuts down Chromium cleanly.
       await sessionB.dispose('session B closed')

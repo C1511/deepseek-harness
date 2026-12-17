@@ -63,6 +63,8 @@ export class BrowserView {
   private acked = 0
   private pendingFrameId: number | undefined
   private pendingAckTimer: ReturnType<typeof setTimeout> | undefined
+  private navigationRestartTimer: ReturnType<typeof setTimeout> | undefined
+  private streamingEpoch = 0
   private screencastSessionId: number | undefined
   private active = false
   private closed = false
@@ -101,10 +103,14 @@ export class BrowserView {
   /** Viewport the target is emulated at. */
   get currentViewport(): { width: number; height: number } { return this.viewport }
 
-  /** Enable the domains and wire events. Safe to call once.
-   * @param initialUrl - Initial tab address.
+  /**
+   * Enable the domains and wire events. Safe to call once.
+   *
+   * The page keeps the document it is loading or already shows. A navigation
+   * ordered by this session comes afterwards, once the identity and viewport
+   * overrides here are in force for it.
    */
-  async start(initialUrl: string): Promise<void> {
+  async attach(): Promise<void> {
     this.disposeEvents = this.options.connection.onEvent((event) => { this.handleEvent(event) })
     await this.send('Page.enable')
     await this.send('Runtime.enable')
@@ -120,7 +126,17 @@ export class BrowserView {
     await this.applyChromeIdentity()
     // Keep the mirror honest: emulate a desktop viewport, never a mobile one.
     await this.applyViewport(this.viewport, this.deviceScaleFactor)
-    await this.navigate(initialUrl)
+    // A tab the page opened may have committed, or finished loading, before
+    // `Page.enable` put its events on this session. Read the page instead of
+    // waiting for an event that is never coming. The read can land while a
+    // document is being replaced; the defaults then hold until a later event.
+    await this.readText(0)
+      .then((page) => {
+        this.title = page.title
+        this.url = page.url
+        this.loading = page.loading
+      })
+      .catch((error: unknown) => { this.log.debug('page state read failed', error) })
   }
 
   /**
@@ -167,16 +183,17 @@ export class BrowserView {
 
   /** Stop the screencast; the page keeps running. */
   async stopStreaming(): Promise<void> {
-    if (!this.active) {
-      this.pendingFrameId = undefined
-      this.screencastSessionId = undefined
-      this.clearPendingAckTimer()
-      return
-    }
+    this.streamingEpoch++
+    const streaming = this.active
     this.active = false
+    // The viewer may acknowledge a frame already on its way after this point,
+    // when nothing is left to forward that acknowledgement. Release the frame
+    // here: Chromium sends no further frame until the last one is acknowledged.
+    if (this.pendingFrameId !== undefined) this.ackToChromium(this.screencastSessionId)
     this.pendingFrameId = undefined
     this.screencastSessionId = undefined
     this.clearPendingAckTimer()
+    if (!streaming) return
     await this.send('Page.stopScreencast').catch((error: unknown) => {
       this.log.debug('stopScreencast failed', error)
     })
@@ -192,11 +209,7 @@ export class BrowserView {
     this.pendingFrameId = undefined
     this.clearPendingAckTimer()
     this.acked++
-    const sessionId = this.screencastSessionId
-    if (sessionId === undefined) return true
-    void this.send('Page.screencastFrameAck', { sessionId }).catch((error: unknown) => {
-      this.log.debug('screencastFrameAck failed', error)
-    })
+    this.ackToChromium(this.screencastSessionId)
     return true
   }
 
@@ -329,27 +342,28 @@ export class BrowserView {
   /**
    * Read a bounded text snapshot of the page for the model.
    * @param maxChars - hard cap on returned length.
-   * @returns the page's visible text and title.
+   * @returns the page's visible text and title, and whether its document is still loading.
    */
-  async readText(maxChars: number): Promise<{ title: string; url: string; text: string; truncated: boolean }> {
+  async readText(maxChars: number): Promise<{ title: string; url: string; text: string; truncated: boolean; loading: boolean }> {
     const result = await this.send<{ result: { value?: unknown } }>('Runtime.evaluate', {
       expression: `(() => {
         const body = document.body
         const text = (body ? body.innerText : '') || ''
-        return { title: document.title, url: location.href, text }
+        return { title: document.title, url: location.href, text, loading: document.readyState !== 'complete' }
       })()`,
       returnByValue: true,
       awaitPromise: false,
     })
     const value = result.result?.value
-    if (typeof value !== 'object' || value === null) return { title: this.title, url: this.url, text: '', truncated: false }
-    const record = value as { title?: unknown; url?: unknown; text?: unknown }
+    if (typeof value !== 'object' || value === null) return { title: this.title, url: this.url, text: '', truncated: false, loading: this.loading }
+    const record = value as { title?: unknown; url?: unknown; text?: unknown; loading?: unknown }
     const text = typeof record.text === 'string' ? record.text.replace(/\n{3,}/g, '\n\n').trim() : ''
     return {
       title: typeof record.title === 'string' ? record.title : this.title,
       url: typeof record.url === 'string' ? record.url : this.url,
       text: text.length > maxChars ? text.slice(0, maxChars) : text,
       truncated: text.length > maxChars,
+      loading: record.loading === true,
     }
   }
 
@@ -685,6 +699,8 @@ export class BrowserView {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    if (this.navigationRestartTimer !== undefined) clearTimeout(this.navigationRestartTimer)
+    this.navigationRestartTimer = undefined
     await this.stopStreaming().catch(() => {})
     this.disposeEvents?.()
     this.disposeEvents = undefined
@@ -692,6 +708,20 @@ export class BrowserView {
       this.log.debug('closeTarget failed', error)
     })
     this.options.sink.onClosed(this, 'closed by request')
+  }
+
+  /**
+   * Bring this tab to the front.
+   *
+   * Chromium paints only the tab in front, and the screencast is fed by those
+   * paints: a tab left in the background yields no frames however healthy the
+   * stream is.
+   */
+  async activate(): Promise<void> {
+    if (this.closed) return
+    await this.options.connection.send('Target.activateTarget', { targetId: this.targetId }).catch((error: unknown) => {
+      this.log.warn('activateTarget failed', error)
+    })
   }
 
   /** True after {@link close} or after the target disappeared. */
@@ -757,9 +787,14 @@ export class BrowserView {
     const params = event.params ?? {}
     switch (event.method) {
       case 'Page.screencastFrame': {
-        if (!this.active) return
         const data = params.data
         const frameSession = params.sessionId
+        if (!this.active) {
+          // Sent before a stop reached Chromium, or by a stream nobody is
+          // watching. It is not delivered, but it still ends Chromium's wait.
+          this.ackToChromium(frameSession)
+          return
+        }
         const metadata = params.metadata as { deviceWidth?: number; deviceHeight?: number } | undefined
         if (typeof data !== 'string') return
         const jpeg = Buffer.from(data, 'base64')
@@ -791,6 +826,7 @@ export class BrowserView {
         this.url = frame.url ?? this.url
         this.loading = true
         this.options.sink.onNavigation(this, { url: this.url, title: this.title, loading: true })
+        this.scheduleNavigationRestart()
         break
       }
       case 'Page.loadEventFired': {
@@ -837,6 +873,40 @@ export class BrowserView {
   private clearPendingAckTimer(): void {
     if (this.pendingAckTimer !== undefined) clearTimeout(this.pendingAckTimer)
     this.pendingAckTimer = undefined
+  }
+
+  /**
+   * Acknowledge a frame this view does not deliver through {@link ackFrame}.
+   *
+   * Chromium sends no further frame until the previous one is acknowledged, so
+   * a frame dropped on the way to a viewer must still be released.
+   * @param sessionId - the frame number Chromium assigned, when it assigned one.
+   */
+  private ackToChromium(sessionId: unknown): void {
+    if (typeof sessionId !== 'number') return
+    void this.send('Page.screencastFrameAck', { sessionId }).catch((error: unknown) => {
+      this.log.debug('screencastFrameAck failed', error)
+    })
+  }
+
+  /** Restart the screencast after a top-level document navigation. */
+  private scheduleNavigationRestart(): void {
+    if (!this.active || this.closed) return
+    if (this.navigationRestartTimer !== undefined) clearTimeout(this.navigationRestartTimer)
+    const epoch = this.streamingEpoch
+    this.navigationRestartTimer = setTimeout(() => {
+      this.navigationRestartTimer = undefined
+      this.viewportQueue = this.viewportQueue.then(async () => {
+        // A later select/close/resize owns the stream now; do not resurrect the
+        // old document's screencast behind that lifecycle decision.
+        if (!this.active || this.closed || epoch !== this.streamingEpoch) return
+        await this.stopStreaming()
+        await this.startStreaming()
+      }).catch((error: unknown) => {
+        this.options.sink.onError(this, error instanceof Error ? error : new Error(String(error)))
+      })
+    }, 0)
+    this.navigationRestartTimer.unref?.()
   }
 }
 /** The subset of an accessibility node that \`find\` reads. */
