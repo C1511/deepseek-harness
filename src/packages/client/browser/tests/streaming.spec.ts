@@ -133,17 +133,34 @@ describe('BrowserView screencast recovery', () => {
     await view.close()
   })
 
-  it('clears pending frame state when streaming stops', async () => {
+  it('releases the frame in flight when streaming stops', async () => {
     const { connection, view } = viewFixture()
     await view.attach()
     await view.startStreaming()
     connection.emit('Page.screencastFrame', 'view-1', { data: Buffer.from('first').toString('base64'), sessionId: 8 })
     await view.stopStreaming()
 
+    // Chromium sends no further frame until this one is acknowledged.
+    expect(connection.calls).toContainEqual({ method: 'Page.screencastFrameAck', params: { sessionId: 8 }, sessionId: 'view-1' })
     expect(view.ackFrame(8)).toBe(false)
     await view.startStreaming()
     connection.emit('Page.screencastFrame', 'view-1', { data: Buffer.from('second').toString('base64'), sessionId: 9 })
     expect(view.ackFrame(9)).toBe(true)
+    await view.close()
+  })
+
+  it('acknowledges a frame that arrives while the stream is stopped', async () => {
+    const { connection, sink, view } = viewFixture()
+    await view.attach()
+    await view.startStreaming()
+    await view.stopStreaming()
+
+    connection.emit('Page.screencastFrame', 'view-1', { data: Buffer.from('late').toString('base64'), sessionId: 12 })
+    connection.emit('Page.screencastFrame', 'view-1', { data: Buffer.from('unnumbered').toString('base64') })
+
+    expect(sink.onFrame).not.toHaveBeenCalled()
+    expect(connection.calls.filter((call) => call.method === 'Page.screencastFrameAck'))
+      .toEqual([{ method: 'Page.screencastFrameAck', params: { sessionId: 12 }, sessionId: 'view-1' }])
     await view.close()
   })
 

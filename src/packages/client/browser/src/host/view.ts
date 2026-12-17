@@ -174,16 +174,16 @@ export class BrowserView {
   /** Stop the screencast; the page keeps running. */
   async stopStreaming(): Promise<void> {
     this.streamingEpoch++
-    if (!this.active) {
-      this.pendingFrameId = undefined
-      this.screencastSessionId = undefined
-      this.clearPendingAckTimer()
-      return
-    }
+    const streaming = this.active
     this.active = false
+    // The viewer may acknowledge a frame already on its way after this point,
+    // when nothing is left to forward that acknowledgement. Release the frame
+    // here: Chromium sends no further frame until the last one is acknowledged.
+    if (this.pendingFrameId !== undefined) this.ackToChromium(this.screencastSessionId)
     this.pendingFrameId = undefined
     this.screencastSessionId = undefined
     this.clearPendingAckTimer()
+    if (!streaming) return
     await this.send('Page.stopScreencast').catch((error: unknown) => {
       this.log.debug('stopScreencast failed', error)
     })
@@ -199,11 +199,7 @@ export class BrowserView {
     this.pendingFrameId = undefined
     this.clearPendingAckTimer()
     this.acked++
-    const sessionId = this.screencastSessionId
-    if (sessionId === undefined) return true
-    void this.send('Page.screencastFrameAck', { sessionId }).catch((error: unknown) => {
-      this.log.debug('screencastFrameAck failed', error)
-    })
+    this.ackToChromium(this.screencastSessionId)
     return true
   }
 
@@ -769,9 +765,14 @@ export class BrowserView {
     const params = event.params ?? {}
     switch (event.method) {
       case 'Page.screencastFrame': {
-        if (!this.active) return
         const data = params.data
         const frameSession = params.sessionId
+        if (!this.active) {
+          // Sent before a stop reached Chromium, or by a stream nobody is
+          // watching. It is not delivered, but it still ends Chromium's wait.
+          this.ackToChromium(frameSession)
+          return
+        }
         const metadata = params.metadata as { deviceWidth?: number; deviceHeight?: number } | undefined
         if (typeof data !== 'string') return
         const jpeg = Buffer.from(data, 'base64')
@@ -850,6 +851,20 @@ export class BrowserView {
   private clearPendingAckTimer(): void {
     if (this.pendingAckTimer !== undefined) clearTimeout(this.pendingAckTimer)
     this.pendingAckTimer = undefined
+  }
+
+  /**
+   * Acknowledge a frame this view does not deliver through {@link ackFrame}.
+   *
+   * Chromium sends no further frame until the previous one is acknowledged, so
+   * a frame dropped on the way to a viewer must still be released.
+   * @param sessionId - the frame number Chromium assigned, when it assigned one.
+   */
+  private ackToChromium(sessionId: unknown): void {
+    if (typeof sessionId !== 'number') return
+    void this.send('Page.screencastFrameAck', { sessionId }).catch((error: unknown) => {
+      this.log.debug('screencastFrameAck failed', error)
+    })
   }
 
   /** Restart the screencast after a top-level document navigation. */

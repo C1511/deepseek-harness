@@ -546,16 +546,19 @@ export class BrowserSession {
    */
   private handleTargetEvent(event: CdpEvent): void {
     const params = event.params ?? {}
-    const targetId = params.targetId
-    if (typeof targetId !== 'string') return
     if (event.method === 'Target.targetDestroyed') {
-      this.preexisting.delete(targetId)
-      const view = this.viewOf(targetId)
+      const destroyed = params.targetId
+      if (typeof destroyed !== 'string') return
+      this.preexisting.delete(destroyed)
+      const view = this.viewOf(destroyed)
       if (view !== undefined) void this.closeView(view.sessionId)
       return
     }
-    const info = params.targetInfo as { type?: unknown } | undefined
-    if (event.method !== 'Target.targetCreated' || this.preexisting.has(targetId) || info?.type !== 'page') return
+    // `Target.targetCreated` names its target only inside the target info;
+    // unlike `Target.targetDestroyed`, it carries no top-level target id.
+    const info = params.targetInfo as { targetId?: unknown; type?: unknown } | undefined
+    const targetId = info?.targetId
+    if (event.method !== 'Target.targetCreated' || typeof targetId !== 'string' || this.preexisting.has(targetId) || info?.type !== 'page') return
     void this.openTarget(targetId).catch((error: unknown) => {
       this.options.log.warn(`could not mirror tab ${targetId}`, error)
     })
