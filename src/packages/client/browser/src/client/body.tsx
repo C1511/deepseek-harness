@@ -196,6 +196,10 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
           setViews(frame.views)
           break
         case 'nav':
+          if (frame.loading) {
+            const canvas = canvasRef.current
+            canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height)
+          }
           setAddress(frame.url)
           setTitle(frame.title)
           setLoading(frame.loading)

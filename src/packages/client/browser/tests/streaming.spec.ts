@@ -133,6 +133,33 @@ describe('BrowserView screencast recovery', () => {
     expect(view.stats().acked).toBe(1)
     await view.close()
   })
+
+  it('restarts the screencast after a top-level document navigation', async () => {
+    const { connection, view } = viewFixture()
+    await view.start('about:blank')
+    await view.startStreaming()
+
+    connection.emit('Page.frameNavigated', 'view-1', { frame: { url: 'https://www.baidu.com/' } })
+    await vi.waitFor(() => {
+      expect(connection.calls.filter(call => call.method === 'Page.stopScreencast')).toHaveLength(1)
+      expect(connection.calls.filter(call => call.method === 'Page.startScreencast')).toHaveLength(2)
+    })
+    expect(view.streaming).toBe(true)
+    await view.close()
+  })
+
+  it('does not resurrect a stream stopped before a queued navigation restart', async () => {
+    const { connection, view } = viewFixture()
+    await view.start('about:blank')
+    await view.startStreaming()
+    connection.emit('Page.frameNavigated', 'view-1', { frame: { url: 'https://www.bing.com/' } })
+    await view.stopStreaming()
+
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(connection.calls.filter(call => call.method === 'Page.startScreencast')).toHaveLength(1)
+    expect(view.streaming).toBe(false)
+    await view.close()
+  })
 })
 
 describe('BrowserSession active-view streaming', () => {

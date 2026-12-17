@@ -59,6 +59,8 @@ export class BrowserView {
   private acked = 0
   private pendingFrameId: number | undefined
   private pendingAckTimer: ReturnType<typeof setTimeout> | undefined
+  private navigationRestartTimer: ReturnType<typeof setTimeout> | undefined
+  private streamingEpoch = 0
   private screencastSessionId: number | undefined
   private active = false
   private closed = false
@@ -155,6 +157,7 @@ export class BrowserView {
 
   /** Stop the screencast; the page keeps running. */
   async stopStreaming(): Promise<void> {
+    this.streamingEpoch++
     if (!this.active) {
       this.pendingFrameId = undefined
       this.screencastSessionId = undefined
@@ -661,6 +664,8 @@ export class BrowserView {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    if (this.navigationRestartTimer !== undefined) clearTimeout(this.navigationRestartTimer)
+    this.navigationRestartTimer = undefined
     await this.stopStreaming().catch(() => {})
     this.disposeEvents?.()
     this.disposeEvents = undefined
@@ -767,6 +772,7 @@ export class BrowserView {
         this.url = frame.url ?? this.url
         this.loading = true
         this.options.sink.onNavigation(this, { url: this.url, title: this.title, loading: true })
+        this.scheduleNavigationRestart()
         break
       }
       case 'Page.loadEventFired': {
@@ -813,6 +819,26 @@ export class BrowserView {
   private clearPendingAckTimer(): void {
     if (this.pendingAckTimer !== undefined) clearTimeout(this.pendingAckTimer)
     this.pendingAckTimer = undefined
+  }
+
+  /** Restart the screencast after a top-level document navigation. */
+  private scheduleNavigationRestart(): void {
+    if (!this.active || this.closed) return
+    if (this.navigationRestartTimer !== undefined) clearTimeout(this.navigationRestartTimer)
+    const epoch = this.streamingEpoch
+    this.navigationRestartTimer = setTimeout(() => {
+      this.navigationRestartTimer = undefined
+      this.viewportQueue = this.viewportQueue.then(async () => {
+        // A later select/close/resize owns the stream now; do not resurrect the
+        // old document's screencast behind that lifecycle decision.
+        if (!this.active || this.closed || epoch !== this.streamingEpoch) return
+        await this.stopStreaming()
+        await this.startStreaming()
+      }).catch((error: unknown) => {
+        this.options.sink.onError(this, error instanceof Error ? error : new Error(String(error)))
+      })
+    }, 0)
+    this.navigationRestartTimer.unref?.()
   }
 }
 /** The subset of an accessibility node that \`find\` reads. */
