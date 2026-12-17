@@ -7,7 +7,7 @@
  */
 
 /** Protocol revision; a Client that disagrees must refuse to attach. */
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
 
 /** Exact HTTP routes the Host owns below the API channel. */
 export const ROUTE_STATUS = '/api/dsh-browser/status'
@@ -108,6 +108,69 @@ export type ServerFrame =
 export const FRAME_MAGIC = 0x01
 /** Bytes preceding each JPEG payload. */
 export const FRAME_HEADER_BYTES = 5
+/** Optional binary payload identifying the BrowserView that produced a frame. */
+export const FRAME_VIEW_ID = 'dsh-browser-view'
+
+/** Encode one screencast frame, optionally tagged with its owning view. */
+export function encodeScreencastFrame(frameId: number, jpeg: Uint8Array, viewId?: string): Uint8Array<ArrayBuffer> {
+  if (viewId === undefined) {
+    const payload = new Uint8Array(FRAME_HEADER_BYTES + jpeg.byteLength)
+    const header = new DataView(payload.buffer)
+    header.setUint8(0, FRAME_MAGIC)
+    header.setUint32(1, frameId >>> 0)
+    payload.set(jpeg, FRAME_HEADER_BYTES)
+    return payload
+  }
+  const encoder = new TextEncoder()
+  const id = encoder.encode(viewId)
+  const kind = encoder.encode(FRAME_VIEW_ID)
+  if (id.byteLength > 255) throw new Error('browser view id is too long for a screencast frame')
+  const payload = new Uint8Array(1 + kind.byteLength + 1 + id.byteLength + 4 + jpeg.byteLength)
+  let offset = 0
+  payload[offset++] = FRAME_VIEW_ID.length
+  payload.set(kind, offset)
+  offset += kind.byteLength
+  payload[offset++] = id.byteLength
+  payload.set(id, offset)
+  offset += id.byteLength
+  new DataView(payload.buffer).setUint32(offset, frameId >>> 0)
+  offset += 4
+  payload.set(jpeg, offset)
+  return payload
+}
+
+/** Decoded screencast payload; legacy magic frames have no view identity. */
+export interface DecodedScreencastFrame {
+  readonly frameId: number
+  readonly viewId: string | undefined
+  readonly jpeg: Uint8Array<ArrayBuffer>
+}
+
+/** Decode current view-tagged or legacy magic-prefixed screencast bytes. */
+export function decodeScreencastFrame(buffer: ArrayBuffer): DecodedScreencastFrame | undefined {
+  if (buffer.byteLength === 0) return undefined
+  const bytes = new Uint8Array(buffer)
+  if (bytes[0] === FRAME_MAGIC) {
+    if (buffer.byteLength < FRAME_HEADER_BYTES) return undefined
+    return { frameId: new DataView(buffer).getUint32(1), viewId: undefined, jpeg: bytes.subarray(FRAME_HEADER_BYTES) }
+  }
+  const kindLength = bytes[0]
+  if (kindLength !== FRAME_VIEW_ID.length || buffer.byteLength < 2 + kindLength) return undefined
+  const decoder = new TextDecoder()
+  let offset = 1
+  if (decoder.decode(bytes.subarray(offset, offset + kindLength)) !== FRAME_VIEW_ID) return undefined
+  offset += kindLength
+  const idLength = bytes[offset]
+  if (idLength === undefined) return undefined
+  offset++
+  if (offset + idLength > buffer.byteLength) return undefined
+  const viewId = decoder.decode(bytes.subarray(offset, offset + idLength))
+  offset += idLength
+  if (offset + 4 > buffer.byteLength) return undefined
+  const frameId = new DataView(buffer).getUint32(offset)
+  offset += 4
+  return { frameId, viewId, jpeg: bytes.subarray(offset) }
+}
 
 /**
  * Whether an HTTP(S) address is one this plugin is willing to open.

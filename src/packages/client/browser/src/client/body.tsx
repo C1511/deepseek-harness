@@ -10,10 +10,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConnectionWebSocket } from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import { FRAME_HEADER_BYTES, FRAME_MAGIC, WS_PATH, normalizeAddress } from '../shared/protocol.ts'
+import { WS_PATH, normalizeAddress } from '../shared/protocol.ts'
 import type { ClientFrame, ControlState, ServerFrame, ViewSummary } from '../shared/protocol.ts'
 import { bitmapSizeFor, modifiersOf, toPageDelta, toPagePoint, viewportFor } from '../shared/geometry.ts'
 import type {} from './locales.ts'
+import { createFrameQueue } from './frames.ts'
 
 /** Owner props supplied by the Keyed Slot framework. */
 export type BrowserBodyProps = PropsRuntime<'sidebar.right.pane.tab'>
@@ -73,6 +74,7 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const socketRef = useRef<ConnectionWebSocket | null>(null)
+  const activeViewIdRef = useRef<string | undefined>(undefined)
   const viewportRef = useRef({ width: 1280, height: 800 })
   const resizeRef = useRef<() => void>(() => {})
   const [address, setAddress] = useState('')
@@ -119,7 +121,9 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
           // as a broken connection, so the counter only appears when it counts.
           setStatus((previous) => (previous.fps === fps ? previous : { ...previous, fps }))
         }
-      }).catch(() => {})
+      }).catch(() => {
+        if (!disposed) setFailure(t('state.frameFailed'))
+      })
     }
 
     const connect = (): void => {
@@ -138,21 +142,30 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
         lastSent = { width: 0, height: 0 }
         fit()
       })
-      const receive = async (data: unknown): Promise<void> => {
-        if (typeof data === 'string') {
-          const frame = JSON.parse(data) as ServerFrame
-          applyServerFrame(frame)
-          return
-        }
-        const buffer = data instanceof ArrayBuffer ? data : data instanceof Blob ? await data.arrayBuffer() : undefined
-        if (buffer === undefined || buffer.byteLength < FRAME_HEADER_BYTES || disposed) return
-        const view = new DataView(buffer)
-        if (view.getUint8(0) !== FRAME_MAGIC) return
-        const frameId = view.getUint32(1)
-        draw(new Blob([new Uint8Array(buffer, FRAME_HEADER_BYTES)], { type: 'image/jpeg' }))
-        socket.send(JSON.stringify({ t: 'ack', frameId } satisfies ClientFrame))
+      const fail = (): void => {
+        if (disposed) return
+        setFailure(t('state.frameFailed'))
+        // Reconnecting resets the Host's stream and its pending ACK state.
+        socket.close()
       }
-      socket.addEventListener('message', (event) => { void receive(event.data).catch(() => {}) })
+      const frames = createFrameQueue({
+        visible: viewId => viewId === undefined || viewId === activeViewIdRef.current,
+        draw: frame => { draw(new Blob([frame.jpeg], { type: 'image/jpeg' })) },
+        ack: frameId => { socket.send(JSON.stringify({ t: 'ack', frameId } satisfies ClientFrame)) },
+        fail,
+      })
+      socket.addEventListener('message', (event) => {
+        try {
+          if (typeof event.data === 'string') {
+            const frame = JSON.parse(event.data) as ServerFrame
+            if (frame.t === 'ready' && frame.proto >= 2) socket.send(JSON.stringify({ t: 'hello', proto: 2 } satisfies ClientFrame))
+            applyServerFrame(frame)
+          } else if (event.data instanceof ArrayBuffer || event.data instanceof Blob) frames.push(event.data)
+          else fail()
+        } catch {
+          fail()
+        }
+      })
       socket.addEventListener('close', () => {
         if (disposed) return
         setConnection('lost')
@@ -165,6 +178,7 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
     const applyServerFrame = (frame: ServerFrame): void => {
       switch (frame.t) {
         case 'ready':
+          activeViewIdRef.current = frame.activeViewId
           setControl(frame.state)
           setViews(frame.views)
           setRequest(frame.request)
@@ -178,6 +192,7 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
           queueMicrotask(() => { resizeRef.current() })
           break
         case 'views':
+          activeViewIdRef.current = frame.activeViewId
           setViews(frame.views)
           break
         case 'nav':
@@ -277,7 +292,7 @@ export function BrowserBody(props: BrowserBodyProps): React.ReactElement {
       socketRef.current?.close()
       socketRef.current = null
     }
-  }, [sessionId, openSocket])
+  }, [sessionId, openSocket, t])
 
   const send = useCallback((frame: ClientFrame): void => {
     const socket = socketRef.current

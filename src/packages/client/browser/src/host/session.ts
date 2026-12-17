@@ -208,8 +208,16 @@ export class BrowserSession {
   async attachViewer(signal?: AbortSignal): Promise<void> {
     await this.ensureStarted(signal)
     this.viewers++
-    const view = this.activeView ?? await this.createView(this.options.initialUrl, signal)
-    await view.startStreaming()
+    try {
+      const view = this.activeView ?? await this.createView(this.options.initialUrl, signal)
+      await view.startStreaming()
+    } catch (error) {
+      // Keep the viewer count transactional when target creation or streaming
+      // fails; otherwise a retry would look like a second viewer and could skip
+      // the last-viewer cleanup forever.
+      this.detachViewer()
+      throw error
+    }
   }
 
   /** Release a viewer; the last one stops the screencast. */
@@ -297,6 +305,8 @@ export class BrowserSession {
     await this.ensureStarted(signal)
     const connection = this.connection
     if (connection === undefined) throw new Error('the browser connection is not open')
+    const previous = this.activeView
+    const previousId = this.activeViewId
     const { targetId } = await connection.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' })
     const { sessionId } = await connection.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })
     const view = new BrowserView({
@@ -309,12 +319,20 @@ export class BrowserSession {
       viewport: this.viewport,
     })
     this.views.set(sessionId, view)
-    this.activeViewId = sessionId
+    let previousStopped = false
     try {
       await view.start(url)
+      if (previous !== undefined) {
+        await previous.stopStreaming()
+        previousStopped = true
+      }
+      this.activeViewId = sessionId
+      if (this.viewers > 0) await view.startStreaming()
     } catch (error) {
       this.views.delete(sessionId)
       await view.close().catch(() => {})
+      this.activeViewId = previousId
+      if (previousStopped && this.viewers > 0) await previous?.startStreaming().catch(() => {})
       throw error
     }
     this.options.sink.onViews(this)
@@ -342,9 +360,13 @@ export class BrowserSession {
   async closeView(viewId: string): Promise<void> {
     const view = this.views.get(viewId)
     if (view === undefined) return
+    const wasActive = this.activeViewId === viewId
     this.views.delete(viewId)
     await view.close()
-    if (this.activeViewId === viewId) {
+    // view.close() reports onClosed synchronously, which may already have
+    // selected a fallback. Decide from the pre-close state, not that callback's
+    // side effect, or the fallback view never restarts its screencast.
+    if (wasActive) {
       const next = [...this.views.keys()].at(-1)
       this.activeViewId = next
       const view2 = next === undefined ? undefined : this.views.get(next)

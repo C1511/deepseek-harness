@@ -34,6 +34,8 @@ Web 应用中的 `dsh-browser` 行同时加载宿主端和客户端。打开右�
 - 智能体请求被取消时，用户继续持有控制权；请求超时时，控制权还给智能体。
 - 收起页签会停止该查看端的画面流；空闲超时后可回收 Chromium。下次工具调用或打开查看端会使用同一持久 Profile 重新启动。
 
+只有活动标签拥有画面流。创建、选择和关闭标签会转移画面流，关闭活动标签后会回退到剩余标签。查看端在推流开始前完成注册，丢弃的帧也会 ACK，避免 Chromium 永久等待；重新接入会释放过期的待确认帧。5 秒看门狗和有界的发送背压避免冻结的查看端阻断后续画面。二进制转换、绘制和 ACK 共用有序队列，非活动标签的帧只 ACK、不绘制。协议 2 在 ready 握手后协商帧身份，旧客户端继续使用旧格式。旧客户端缺少 `Blob.arrayBuffer()` 时，Blob 画面帧自动改用 `FileReader`。
+
 Chromium 按需启动。可执行文件依次从 `DSH_BROWSER_EXECUTABLE`、Playwright 缓存和常见系统位置发现。多用户镜像固定使用 `/usr/bin/chromium`、`headed: false`、`maxSessions: 1` 和 `--no-sandbox --disable-dev-shm-usage`；这些容器专用参数不会强加给其他宿主。
 
 ## 配置

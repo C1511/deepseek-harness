@@ -17,10 +17,14 @@ import type { Log } from './log.ts'
 /** A screencast frame ready for the wire. */
 export interface Frame {
   readonly frameId: number
+  readonly viewId: string
   readonly jpeg: Buffer
   readonly width: number
   readonly height: number
 }
+
+/** Drop a frame rather than let a frozen client stop the stream forever. */
+export const SCREENCAST_ACK_TIMEOUT_MS = 5000
 
 /** Callbacks one view reports to its owner. */
 export interface ViewSink {
@@ -58,6 +62,7 @@ export class BrowserView {
   private bytes = 0
   private acked = 0
   private pendingFrameId: number | undefined
+  private pendingAckTimer: ReturnType<typeof setTimeout> | undefined
   private screencastSessionId: number | undefined
   private active = false
   private closed = false
@@ -120,7 +125,15 @@ export class BrowserView {
    * @returns nothing; frames arrive through the sink.
    */
   async startStreaming(): Promise<void> {
-    if (this.closed || this.active) return
+    if (this.closed) return
+    if (this.active) {
+      // A previous viewer may have disappeared between receiving a frame and
+      // acknowledging it. Drop that stale frame so Chromium resumes the pump.
+      if (this.pendingFrameId !== undefined) this.ackFrame(this.pendingFrameId)
+      return
+    }
+    this.pendingFrameId = undefined
+    this.screencastSessionId = undefined
     // Chromium answers "Not attached to an active page" while a fresh target is
     // still committing its first navigation, so retry briefly instead of failing
     // the whole viewer attach.
@@ -151,8 +164,16 @@ export class BrowserView {
 
   /** Stop the screencast; the page keeps running. */
   async stopStreaming(): Promise<void> {
-    if (!this.active) return
+    if (!this.active) {
+      this.pendingFrameId = undefined
+      this.screencastSessionId = undefined
+      this.clearPendingAckTimer()
+      return
+    }
     this.active = false
+    this.pendingFrameId = undefined
+    this.screencastSessionId = undefined
+    this.clearPendingAckTimer()
     await this.send('Page.stopScreencast').catch((error: unknown) => {
       this.log.debug('stopScreencast failed', error)
     })
@@ -166,6 +187,7 @@ export class BrowserView {
   ackFrame(frameId: number): boolean {
     if (this.pendingFrameId !== frameId) return false
     this.pendingFrameId = undefined
+    this.clearPendingAckTimer()
     this.acked++
     const sessionId = this.screencastSessionId
     if (sessionId === undefined) return true
@@ -743,9 +765,17 @@ export class BrowserView {
         this.screencastSessionId = typeof frameSession === 'number' ? frameSession : undefined
         const width = metadata?.deviceWidth ?? this.viewport.width
         const height = metadata?.deviceHeight ?? this.viewport.height
-        this.pendingFrameId = this.screencastSessionId
+        const frameId = this.screencastSessionId ?? this.frames
+        if (this.pendingFrameId !== undefined && this.pendingFrameId !== frameId) this.ackFrame(this.pendingFrameId)
+        this.pendingFrameId = frameId
+        this.clearPendingAckTimer()
+        this.pendingAckTimer = setTimeout(() => {
+          if (this.pendingFrameId === frameId) this.ackFrame(frameId)
+        }, SCREENCAST_ACK_TIMEOUT_MS)
+        this.pendingAckTimer.unref?.()
         this.options.sink.onFrame(this, {
-          frameId: this.screencastSessionId ?? this.frames,
+          frameId,
+          viewId: this.sessionId,
           jpeg,
           width,
           height,
@@ -789,6 +819,9 @@ export class BrowserView {
         if (!this.closed) {
           this.closed = true
           this.active = false
+          this.pendingFrameId = undefined
+          this.screencastSessionId = undefined
+          this.clearPendingAckTimer()
           this.options.sink.onClosed(this, 'the page was closed')
         }
         break
@@ -796,6 +829,11 @@ export class BrowserView {
       default:
         break
     }
+  }
+
+  private clearPendingAckTimer(): void {
+    if (this.pendingAckTimer !== undefined) clearTimeout(this.pendingAckTimer)
+    this.pendingAckTimer = undefined
   }
 }
 /** The subset of an accessibility node that \`find\` reads. */

@@ -16,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-attachment'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
-import { FRAME_HEADER_BYTES, FRAME_MAGIC, ROUTE_PROFILE, ROUTE_STATUS, ROUTE_VIEWS, WS_PATH, normalizeAddress, type ClientFrame, type ServerFrame, type StatusPayload } from '../shared/protocol.ts'
+import { ROUTE_PROFILE, ROUTE_STATUS, ROUTE_VIEWS, WS_PATH, encodeScreencastFrame, normalizeAddress, type ClientFrame, type ServerFrame, type StatusPayload } from '../shared/protocol.ts'
 import { discoverExecutable, LaunchError } from './launcher.ts'
 import { existsSync } from 'node:fs'
 import { LegalBridge } from './legal-bridge.ts'
@@ -118,6 +118,7 @@ export function apply(ctx: Context, config: Config): void {
   }).catch((error: unknown) => { log.warn('could not adopt browsers left by a previous Host', error) })
   const entries = new Map<string, Entry>()
   const viewers = new Map<string, Set<WebSocket>>()
+  const viewerProtocols = new WeakMap<WebSocket, number>()
 
   const statusFor = (agentId: string): StatusPayload | undefined => {
     const entry = entries.get(agentId)
@@ -171,14 +172,27 @@ export function apply(ctx: Context, config: Config): void {
       initialUrl: normalizeAddress(config.startUrl) ?? 'about:blank',
       ...(config.chromiumArgs === undefined ? {} : { chromiumArgs: config.chromiumArgs }),
       sink: {
-        onFrame(_session, _view, frame: Frame) {
+        onFrame(_session, view, frame: Frame) {
           const sockets = viewers.get(agentId)
-          if (sockets === undefined || sockets.size === 0) return
-          const header = Buffer.alloc(FRAME_HEADER_BYTES)
-          header.writeUInt8(FRAME_MAGIC, 0)
-          header.writeUInt32BE(frame.frameId >>> 0, 1)
-          const payload = Buffer.concat([header, frame.jpeg])
-          for (const socket of sockets) if (socket.readyState === 1) socket.send(payload, { binary: true })
+          if (sockets === undefined || sockets.size === 0) {
+            // Chromium waits for this acknowledgement before producing more
+            // frames. A frame with no consumer is safe to drop, but never to
+            // leave unacknowledged: that would permanently stall the mirror.
+            view.ackFrame(frame.frameId)
+            return
+          }
+          const current = encodeScreencastFrame(frame.frameId, frame.jpeg, frame.viewId)
+          const legacy = encodeScreencastFrame(frame.frameId, frame.jpeg)
+          let delivered = false
+          for (const socket of sockets) {
+            if (socket.readyState !== 1 || socket.bufferedAmount > 4 * 1024 * 1024) continue
+            const payload = (viewerProtocols.get(socket) ?? 1) >= 2 ? current : legacy
+            socket.send(payload, { binary: true })
+            delivered = true
+          }
+          // A slow or frozen viewer must not stall every future frame or grow
+          // an unbounded Host-side send queue. It receives a later fresh frame.
+          if (!delivered) view.ackFrame(frame.frameId)
         },
         onViews(owner) {
           const snapshot = owner.snapshot()
@@ -393,25 +407,36 @@ export function apply(ctx: Context, config: Config): void {
       ws.on('message', onEarly)
 
       let session: BrowserSession
+      let sockets: Set<WebSocket> | undefined
       try {
         session = sessionFor(agent, agentId)
+        // Register before starting the screencast. The first frame can arrive
+        // synchronously with startScreencast; dropping it would leave Chromium
+        // waiting forever for an ACK that the viewer never had a chance to send.
+        sockets = viewers.get(agentId) ?? new Set<WebSocket>()
+        viewers.set(agentId, sockets)
+        sockets.add(ws)
+        viewerProtocols.set(ws, 1)
         await session.attachViewer()
+        if (ws.readyState !== 1) {
+          sockets.delete(ws)
+          if (sockets.size === 0) viewers.delete(agentId)
+          session.detachViewer()
+          return
+        }
       } catch (error) {
-        // A browser that failed to start must not stay cached, or every later
-        // attach answers from a disposed session instead of retrying. Dropping it
-        // here is safe: this path owns no other reference to it yet.
-        if (entries.get(agentId)?.session === session!) entries.delete(agentId)
-        ws.send(JSON.stringify({ t: 'error', code: 'browser/start', message: describe(error) } satisfies ServerFrame))
+        if (sockets !== undefined) {
+          sockets.delete(ws)
+          if (sockets.size === 0) viewers.delete(agentId)
+        }
+        if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'error', code: 'browser/start', message: describe(error) } satisfies ServerFrame))
         ws.close()
         return
       }
-      const sockets = viewers.get(agentId) ?? new Set<WebSocket>()
-      viewers.set(agentId, sockets)
-      sockets.add(ws)
       const snapshot = session.snapshot()
       ws.send(JSON.stringify({
         t: 'ready',
-        proto: 1,
+        proto: 2,
         state: snapshot.lease.state,
         views: snapshot.views,
         activeViewId: snapshot.activeViewId,
@@ -458,7 +483,8 @@ export function apply(ctx: Context, config: Config): void {
       }
       switch (frame.t) {
         case 'hello':
-          if (frame.proto !== 1) ws.close(4400, 'protocol mismatch')
+          if (frame.proto !== 1 && frame.proto !== 2) ws.close(4400, 'protocol mismatch')
+          else viewerProtocols.set(ws, frame.proto)
           break
         case 'ack':
           view?.ackFrame(frame.frameId)
